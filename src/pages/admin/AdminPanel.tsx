@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Outlet, useNavigate, useLocation } from 'react-router-dom'
+import { Link, Outlet, useNavigate, useLocation, useMatch } from 'react-router-dom'
 import '@/styles/portal.css'
 import { useAdminAuth } from '@/contexts/adminAuth'
 import { ThemeToggle } from '@/components/ThemeToggle'
@@ -11,10 +11,24 @@ export interface AdminContext {
   uniqueId: string
 }
 
+function SessionDetailCrumbs() {
+  const { state } = useLocation()
+  const [listQuery] = useState<string>(() => state?.listQuery ?? '')
+
+  return (
+    <>
+      <Link className="root" to={{ pathname: '/admin/sessions', search: listQuery }}>Sessions</Link>
+      <span className="sep" aria-hidden="true">/</span>
+      <span className="cur" aria-current="page">Detail</span>
+    </>
+  )
+}
+
 export function AdminPanel() {
   const { admin, logout, loading } = useAdminAuth()
   const navigate = useNavigate()
   const location = useLocation()
+  const sessionDetail = useMatch('/admin/sessions/:id')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
 
@@ -191,11 +205,13 @@ export function AdminPanel() {
             <button className="btn btn-ghost btn-icon btn-sm menu-btn" onClick={() => setDrawerOpen(v => !v)} aria-label="Open menu">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d="M3 12h18M3 6h18M3 18h18"/></svg>
             </button>
-            <div className="crumb">
+            <nav className="crumb" aria-label="Breadcrumb" data-session-detail={sessionDetail ? true : undefined}>
               <button type="button" className="root" onClick={() => goTo('/admin')}>Admin</button>
-              <span className="sep">/</span>
-              <span className="cur">{crumb}</span>
-            </div>
+              <span className="sep" aria-hidden="true">/</span>
+              {sessionDetail
+                ? <SessionDetailCrumbs key={sessionDetail.params.id} />
+                : <span className="cur" aria-current="page">{crumb}</span>}
+            </nav>
             <div className="spacer"/>
             <ThemeToggle />
           </header>

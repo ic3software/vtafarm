@@ -1182,8 +1182,9 @@ export const api = {
     req<{ session_id: number; status: 'pool_creating' | 'provisioning' }>('POST', `/api/v1/admin/pool-sessions/${sessionID}/retry`),
 
   // ── Admin — setup sessions ───────────────────────────────────────────────────
-  adminListSessions: (page = 1, filters: { mode?: string; query?: string; status?: SetupStatus; pageSize?: number } = {}) => {
+  adminListSessions: (page = 1, filters: { name?: string; mode?: string; query?: string; status?: SetupStatus; pageSize?: number } = {}) => {
     const params = new URLSearchParams({ page: String(page) })
+    if (filters.name) params.set('vta_name', filters.name)
     if (filters.mode) params.set('mode', filters.mode)
     if (filters.query) params.set('q', filters.query)
     if (filters.status) params.set('status', filters.status)
@@ -1201,6 +1202,12 @@ export const api = {
    */
   adminSaveImageDefaults: (images: Partial<Record<UpgradeComponent, string>>) =>
     req<ImageDefaults>('PUT', '/api/v1/admin/image-defaults', { images }),
+  adminGetSession: (id: string) =>
+    req<SetupSession & { session_number: number; owner: string }>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}`),
+  adminGetSessionConfig: (id: string, component: UpgradeComponent) =>
+    req<{ content: string }>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/config?component=${component}`),
+  adminGetSessionTrustRegistry: (id: string) =>
+    req<TrustRegistryState>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/trust-registry`),
   adminSessionResources: (id: string) =>
     req<AdminSessionResources>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/resources`),
   adminApplySessionResources: (
@@ -1384,7 +1391,7 @@ export const api = {
     if (target.pod) params.set('pod', target.pod)
     return `${API_BASE}/api/v1/setup/${encodeURIComponent(id)}/metrics/live?${params}`
   },
-  sessionIncidents: (id: string, options: IncidentListOptions) => {
+  sessionIncidents: (id: string, options: IncidentListOptions, admin = false) => {
     const params = new URLSearchParams({
       range: options.range,
       page: String(options.page),
@@ -1393,15 +1400,15 @@ export const api = {
     if (options.status) params.set('status', options.status)
     if (options.resource) params.set('resource', options.resource)
     if (options.unread) params.set('unread', 'true')
-    return req<IncidentList>('GET', `/api/v1/setup/${encodeURIComponent(id)}/incidents?${params}`)
+    return req<IncidentList>('GET', `${admin ? '/api/v1/admin/setup-sessions' : '/api/v1/setup'}/${encodeURIComponent(id)}/incidents?${params}`)
   },
   markSessionIncidentRead: (id: string, incidentId: string, read: boolean) =>
     req<Incident>('PATCH', `/api/v1/setup/${encodeURIComponent(id)}/incidents/${encodeURIComponent(incidentId)}`, { read }),
   markSessionIncidentsRead: (id: string, input: MarkIncidentsReadInput) =>
     req<{ updated: number }>('PATCH', `/api/v1/setup/${encodeURIComponent(id)}/incidents/read`, input),
-  exportSessionIncidentLogs: (id: string, incidentId: string) =>
+  exportSessionIncidentLogs: (id: string, incidentId: string, admin = false) =>
     download(
-      `/api/v1/setup/${encodeURIComponent(id)}/incidents/${encodeURIComponent(incidentId)}/logs`,
+      `${admin ? '/api/v1/admin/setup-sessions' : '/api/v1/setup'}/${encodeURIComponent(id)}/incidents/${encodeURIComponent(incidentId)}/logs`,
       `${id}-${incidentId}-logs.zip`,
     ),
   adminSessionMetricsMeta: (id: string) =>

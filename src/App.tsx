@@ -164,6 +164,7 @@ export default function App() {
                 <Route path="admins" element={<AdminsView />} />
                 <Route path="users" element={<UsersView />} />
                 <Route path="sessions" element={<SessionsView />} />
+                <Route path="sessions/:id" element={<SessionDetailView admin />} />
                 <Route path="resource-defaults" element={<ResourceDefaultsView />} />
                 <Route path="placement" element={<PlacementView />} />
                 <Route path="load-testing" element={<LoadTestingView />} />

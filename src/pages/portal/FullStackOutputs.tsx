@@ -461,7 +461,7 @@ export function AdminKeysCard({ session }: { session: SetupSession }) {
 
 // A deleted in-farm DID host breaks DID resolution without stopping the VTA pod,
 // so the connection warning is separate from the session's running status.
-export function ConnectedToCard({ session }: { session: SetupSession }) {
+export function ConnectedToCard({ session, admin = false }: { session: SetupSession; admin?: boolean }) {
   const navigate = useNavigate()
   const { copiedKey, copy } = useCopyState()
   if (session.mode !== 'vta_only' || !session.connection_source) return null
@@ -489,11 +489,11 @@ export function ConnectedToCard({ session }: { session: SetupSession }) {
               The agent is still running, but its DID hosting stack was deleted. Create a
               new agent on an available DID host, then delete this one.
             </span>
-            <div style={{ marginTop: 4 }}>
+            {!admin && <div style={{ marginTop: 4 }}>
               <button className="btn btn-default btn-sm" onClick={() => navigate('/portal/create')}>
                 Create a new agent <span className="arrow">→</span>
               </button>
-            </div>
+            </div>}
           </>
         )}
         {session.did_hosting_did && (

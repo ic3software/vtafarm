@@ -1,11 +1,13 @@
 import { lazy, Suspense, useState, useEffect, useRef, type KeyboardEvent } from 'react'
-import { useParams, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
-import { api, type SetupSession, API_BASE } from '@/lib/api'
+import { ArrowLeft } from 'lucide-react'
+import { Link, useLocation, useParams, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
+import { api, type SetupSession, type ApiError } from '@/lib/api'
 import { statusBadge, fullStackPhases, phaseIndex, domainTypeBadge, vtaOnlyPhases, modeLabel } from './portalUtils'
 import { PhaseStepper } from './PhaseStepper'
 import { DidsEnrollAlert, DidsEnrollConfigRow, VtcInstallAlert, VtcInstallConfigRow, CollectedDidsCard, EndpointConfigRows, AdminKeysCard, ConfigLinkRow, ConnectedToCard, TrustRegistryStatusCard } from './FullStackOutputs'
 import { useDidsEnroll, useVtcInstall } from './fullStackHooks'
 import { SessionVersionsCard } from './SessionVersionsCard'
+import { SessionLogConsole } from './SessionLogConsole'
 import { SessionExportCard } from './SessionExportCard'
 import { SessionPnmCard } from './SessionPnmCard'
 import { VtaConnectionCard } from './VtaConnectionCard'
@@ -15,6 +17,8 @@ import { ExternalDIDPublicationCard } from './ExternalDIDPublicationCard'
 import { SessionRecoveryModal } from '../SessionRecoveryModal'
 import { recoveryComponentsForSession } from '../sessionRecovery'
 import { useMaintenance } from '@/contexts/maintenance'
+import { adminSessionActions } from './sessionActions'
+import type { AdminContext } from '../admin/AdminPanel'
 import type { PortalContext } from './Portal'
 import { Badge } from '@/components/ui/badge'
 
@@ -56,26 +60,32 @@ function removeInactiveTabParams(params: URLSearchParams, tab: string | null) {
 const SessionMetricsPanel = lazy(() => import('./SessionMetricsPanel').then(module => ({ default: module.SessionMetricsPanel })))
 const SessionIncidentsPanel = lazy(() => import('./SessionIncidentsPanel').then(module => ({ default: module.SessionIncidentsPanel })))
 
-export function SessionDetailView() {
+export function SessionDetailView({ admin = false }: { admin?: boolean }) {
   const { id } = useParams<{ id: string }>()
-  return <SessionDetailContent key={id} />
+  return <SessionDetailContent key={id} admin={admin} />
 }
 
-function SessionDetailContent() {
+function SessionDetailContent({ admin }: { admin: boolean }) {
   const { state: maintenance } = useMaintenance()
+  const maintenanceBlocked = !admin && maintenance?.enabled
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { loadSessions, fullstackAccess } = useOutletContext<PortalContext>()
+  const context = useOutletContext<PortalContext | AdminContext>()
+  const portal = 'loadSessions' in context ? context : undefined
+  const location = useLocation()
+  const [listQuery] = useState<string>(() => location.state?.listQuery ?? '')
+  const listPath = admin ? '/admin/sessions' + (listQuery ? '?' + listQuery : '') : '/portal'
+  const getSession = admin ? api.adminGetSession : api.getSession
+  const [loadError, setLoadError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const sessionId = id!
 
-  const [session, setSession] = useState<SetupSession | null>(null)
+  const [session, setSession] = useState<(SetupSession & { session_number?: number; owner?: string }) | null>(null)
   const [loading, setLoading] = useState(true)
-  const [logs, setLogs] = useState<string[]>([])
   // ACL maintenance replaces the VTA pod without changing session.status, so
   // its completion must explicitly invalidate the otherwise stable stream.
   const [logStreamGeneration, setLogStreamGeneration] = useState(0)
-  const consoleBodyRef = useRef<HTMLDivElement>(null)
   const [deleting, setDeleting] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deleteInput, setDeleteInput] = useState('')
@@ -83,20 +93,22 @@ function SessionDetailContent() {
   const [showRecovery, setShowRecovery] = useState(false)
   const [unreadIncidentCount, setUnreadIncidentCount] = useState(0)
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
-  const didsEnroll = useDidsEnroll(session)
-  const vtcInstall = useVtcInstall(session?.mode === 'full_stack' ? session : null)
+  const didsEnroll = useDidsEnroll(session, admin ? adminSessionActions : undefined)
+  const vtcInstall = useVtcInstall(session?.mode === 'full_stack' ? session : null, admin ? adminSessionActions : undefined)
 
   useEffect(() => {
     let active = true
-    api.getSession(sessionId).then(s => { if (active) setSession(s) }).catch(() => {}).finally(() => { if (active) setLoading(false) })
+    getSession(sessionId).then(s => { if (active) setSession(s) }).catch((err: ApiError) => {
+      if (active) setLoadError(err.status === 404 ? 'Session not found.' : err.message || 'Could not load session.')
+    }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [sessionId])
+  }, [getSession, sessionId, loadAttempt])
 
   // Poll every 3 s only while setup can still change without user input.
   useEffect(() => {
     if (!session || ['running', 'complete', 'failed'].includes(session.status)) return
     const iv = setInterval(() => {
-      api.getSession(sessionId).then(s => {
+      getSession(sessionId).then(s => {
         setSession(s)
         if (['running', 'complete', 'failed'].includes(s.status)) clearInterval(iv)
       }).catch(() => {})
@@ -105,7 +117,7 @@ function SessionDetailContent() {
     // Keyed on the status, not the object: this effect's own poll replaces
     // `session` every tick, so depending on it would rebuild the interval.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, session?.status])
+  }, [getSession, sessionId, session?.status])
 
   useEffect(() => {
     if (session?.status !== 'running') return
@@ -116,7 +128,7 @@ function SessionDetailContent() {
         unread: true,
         page: 1,
         limit: 100,
-      }).then(result => {
+      }, admin).then(result => {
         if (active) setUnreadIncidentCount(result.total ?? result.incidents.length)
       }).catch(() => {})
     }
@@ -126,7 +138,7 @@ function SessionDetailContent() {
       active = false
       clearInterval(interval)
     }
-  }, [sessionId, session?.status])
+  }, [admin, sessionId, session?.status])
 
   useEffect(() => {
     const next = new URLSearchParams(searchParams)
@@ -136,40 +148,18 @@ function SessionDetailContent() {
     }
   }, [searchParams, setSearchParams])
 
-  useEffect(() => {
-    if (!session) return
-    const skip = ['dns_provisioned', 'awaiting_did_publication', 'vta_setup_complete', 'dns_provision', 'awaiting_admin_did']
-    if (skip.includes(session.status)) return
-    const source = logStreamGeneration > 0 ? '?source=vta' : ''
-    const es = new EventSource(`${API_BASE}/api/v1/setup/${sessionId}/logs${source}`, { withCredentials: true })
-    es.onmessage = e => setLogs(prev => [...prev, e.data])
-    es.addEventListener('done', () => es.close())
-    es.onerror = () => es.close()
-    return () => es.close()
-    // Keyed on scalar progress fields, not the object: the 3s poll replaces
-    // `session` every tick, which would reconnect this stream continuously.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, session?.status, session?.trust_registry?.phase, session?.trust_registry?.did, logStreamGeneration])
-
   function reconnectVtaLogs() {
-    setLogs([])
     setLogStreamGeneration(generation => generation + 1)
   }
-
-  // Scroll only within the console body — not the whole page — as new lines arrive.
-  useEffect(() => {
-    const el = consoleBodyRef.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [logs])
 
   async function handleDelete() {
     if (deleteInput !== name) return
     setDeleteError('')
     setDeleting(true)
     try {
-      await api.deleteSession(sessionId)
-      loadSessions()
-      navigate('/portal', { replace: true })
+      await (admin ? api.adminDeleteSession(sessionId) : api.deleteSession(sessionId))
+      portal?.loadSessions()
+      navigate(listPath, { replace: true })
     } catch (err) {
       // Was silently swallowed: the spinner stopped, the agent was still there,
       // and nothing said why. On a confirmed destructive action that reads as
@@ -184,7 +174,12 @@ function SessionDetailContent() {
   const name = session?.vta_name ?? sessionId
 
   if (loading || (session && session.id !== sessionId)) return <section className="p-content"><p className="p-muted">Loading…</p></section>
-  if (!session) return <section className="p-content"><p className="p-muted">Session not found.</p></section>
+  if (!session) return (
+    <section className="p-content">
+      <p role="alert">{loadError}</p>
+      <button className="btn btn-outline btn-sm" onClick={() => { setLoading(true); setLoadAttempt(n => n + 1) }}>Retry</button>
+    </section>
+  )
 
   const isFullStack = session.mode !== 'vta_only'
   const vtaDid = isFullStack ? session.collected?.vta_did : session.vta_did
@@ -204,11 +199,12 @@ function SessionDetailContent() {
   const tabsWithMetrics = session.status === 'running'
     ? [SESSION_TABS[0], METRICS_TAB, INCIDENTS_TAB, ...SESSION_TABS.slice(1)]
     : SESSION_TABS
-  const sessionTabs = isFullStackCompleted
+  const availableTabs = isFullStackCompleted
     ? [...tabsWithMetrics.slice(0, -1), CREDENTIALS_TAB, tabsWithMetrics.at(-1)!]
     : tabsWithMetrics
+  const sessionTabs = admin ? availableTabs.filter(tab => tab.value !== 'connections') : availableTabs
   const requestedTab = searchParams.get('tab')
-  const defaultTab: SessionTab = isAwaitingAdmin || session.status === 'awaiting_did_publication'
+  const defaultTab: SessionTab = !admin && (isAwaitingAdmin || session.status === 'awaiting_did_publication')
     ? 'connections'
     : 'overview'
   const activeTab = sessionTabs.some(tab => tab.value === requestedTab)
@@ -235,30 +231,6 @@ function SessionDetailContent() {
     tabRefs.current[nextIndex]?.focus()
   }
 
-  const logConsole = (
-    <div className="p-console">
-      <div className="console-head">
-        <div className="dots"><span/><span/><span/></div>
-        <span className="p-mono">vtafarm · provision --follow {name}</span>
-        <span className="grow"/>
-        {logs.length > 0 && session.status !== 'running' && session.status !== 'failed' && (
-          <span className="p-badge badge-warning" style={{ height: 18, fontSize: 10, background: 'color-mix(in srgb, var(--warning) 16%, transparent)' }}>
-            <span className="dot pulse-dot"/>streaming
-          </span>
-        )}
-      </div>
-      <div className="console-body" style={{ minHeight: 120 }} ref={consoleBodyRef}>
-        {logs.length === 0 ? (
-          <div className="ln"><span className="p-muted text-xs">
-            {isAwaitingAdmin ? 'Waiting for admin DID provisioning…' : 'No logs yet.'}
-          </span></div>
-        ) : logs.map((line, i) => (
-          <div key={i} className="ln"><span className="msg">{line}</span></div>
-        ))}
-      </div>
-    </div>
-  )
-
   const configurationCard = (
     <div className="p-card">
       <div className="card-header"><h3 className="card-title">Configuration</h3></div>
@@ -272,7 +244,7 @@ function SessionDetailContent() {
             {domainTypeBadge(session.domain_type)}
           </div>
         </div>
-        {session.domain_type === 'custom' && (
+        {!admin && session.domain_type === 'custom' && (
           <div className="field-hint" style={{ marginTop: -4 }}>
             Your own domain —{' '}
             <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0, height: 'auto' }}
@@ -310,7 +282,7 @@ function SessionDetailContent() {
               : ' removes the agent, DNS record, and all session data.'}
           </span>
           <div>
-            <button className="btn btn-destructive btn-sm" onClick={() => setShowDeleteConfirm(true)} disabled={maintenance?.enabled} title={maintenance?.enabled ? 'Maintenance mode is active' : undefined}>
+            <button className="btn btn-destructive btn-sm" onClick={() => setShowDeleteConfirm(true)} disabled={maintenanceBlocked} title={maintenanceBlocked ? 'Maintenance mode is active' : undefined}>
               Delete Agent
             </button>
           </div>
@@ -321,18 +293,22 @@ function SessionDetailContent() {
 
   return (
     <section className="p-content">
+      {admin && <Link className="btn btn-outline btn-sm mb-[16px]" to={listPath}>
+        <ArrowLeft aria-hidden="true" /> Back to sessions
+      </Link>}
       <div className="page-head">
         <div>
-          <div className="p-row gap-12" style={{ marginBottom: 6 }}>
-            <button className="btn btn-ghost btn-sm session-back-button" onClick={() => { loadSessions(); navigate('/portal') }} style={{ padding: '0 8px 0 6px' }}>
+          {!admin && <div className="p-row gap-12" style={{ marginBottom: 6 }}>
+            <button className="btn btn-ghost btn-sm session-back-button" onClick={() => { portal?.loadSessions(); navigate(listPath) }} style={{ padding: '0 8px 0 6px' }}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d="m15 18-6-6 6-6"/></svg>
               Agents
             </button>
-          </div>
+          </div>}
           <div className="p-row gap-12 center wrap-flex">
             <h1 className="p-mono" style={{ fontFamily: 'var(--font-mono)', fontSize: 22, whiteSpace: 'nowrap', marginBottom: 0 }}>{name}</h1>
             {statusBadge(session.status)}
           </div>
+          {admin && session.owner && <p className="sub">#{session.session_number} · {session.owner}</p>}
         </div>
       </div>
 
@@ -349,7 +325,7 @@ function SessionDetailContent() {
           </div>
           <div className="p-row gap-8" style={{ flexShrink: 0 }}>
             {canRecover && <button className="btn btn-default btn-sm" onClick={() => setShowRecovery(true)}>Recover</button>}
-            <button className="btn btn-destructive btn-sm" onClick={() => setShowDeleteConfirm(true)} disabled={maintenance?.enabled}>Delete agent</button>
+            <button className="btn btn-destructive btn-sm" onClick={() => setShowDeleteConfirm(true)} disabled={maintenanceBlocked}>Delete agent</button>
           </div>
         </div>
       )}
@@ -397,7 +373,9 @@ function SessionDetailContent() {
           </>
         )}
         <div className="p-grid-2 session-overview-grid" style={{ alignItems: 'start' }}>
-          {logConsole}
+          <SessionLogConsole admin={admin} key={logStreamGeneration} sessionId={sessionId} status={session.status}
+            registryPhase={session.trust_registry?.phase} registryDid={session.trust_registry?.did}
+            followVta={logStreamGeneration > 0} />
           <div>
             {isFullStackCompleted && (
               <CollectedDidsCard
@@ -406,20 +384,20 @@ function SessionDetailContent() {
               />
             )}
             {!isFullStack && session.vta_did && <CollectedDidsCard collected={{ vta_did: session.vta_did }} />}
-            {!isFullStack && <ConnectedToCard session={session} />}
+            {!isFullStack && <ConnectedToCard session={session} admin={admin} />}
             {configurationCard}
           </div>
         </div>
       </section>
 
-      <section
+      {!admin && <section
         id="session-panel-connections"
         role="tabpanel"
         aria-labelledby="session-tab-connections"
         hidden={activeTab !== 'connections'}
       >
         {!isFullStack && <ExternalDIDPublicationCard session={session} onValidated={() => {
-          api.getSession(sessionId).then(setSession).catch(() => {})
+          getSession(sessionId).then(setSession).catch(() => {})
         }} />}
         {vtaDid && !['provisioning', 'running', 'complete', 'failed'].includes(session.status) && (
           <VtaConnectionCard key={sessionId} session={session} sessionId={sessionId} vtaDid={vtaDid} ready={isAwaitingAdmin} onSessionChange={setSession} />
@@ -441,7 +419,7 @@ function SessionDetailContent() {
             </div>
           </div>
         )}
-      </section>
+      </section>}
 
       {session.status === 'running' && (
         <section
@@ -452,7 +430,7 @@ function SessionDetailContent() {
         >
           {activeTab === 'metrics' && (
             <Suspense fallback={<p className="p-muted">Loading metrics…</p>}>
-              <SessionMetricsPanel sessionId={sessionId} />
+              <SessionMetricsPanel sessionId={sessionId} admin={admin} />
             </Suspense>
           )}
         </section>
@@ -469,8 +447,10 @@ function SessionDetailContent() {
             <Suspense fallback={<p className="p-muted">Loading incidents…</p>}>
               <SessionIncidentsPanel
                 sessionId={sessionId}
-                unreadCount={unreadIncidentCount}
-                onIncidentsRead={count => setUnreadIncidentCount(current => Math.max(0, current - count))}
+                {...(admin ? { admin: true } : {
+                  unreadCount: unreadIncidentCount,
+                  onIncidentsRead: (count: number) => setUnreadIncidentCount(current => Math.max(0, current - count)),
+                })}
               />
             </Suspense>
           )}
@@ -486,23 +466,24 @@ function SessionDetailContent() {
         <div className="session-settings-column">
           {session.status === 'running' && (
             <>
-              <SessionVersionsCard
+              <SessionVersionsCard admin={admin}
                 session={session}
-                onUpgraded={() => api.getSession(sessionId).then(setSession).catch(() => {})}
+                onUpgraded={() => getSession(sessionId).then(setSession).catch(() => {})}
               />
               {isFullStack && session.trust_registry?.state !== 'active' && (
-                <TrustRegistryCard
+                <TrustRegistryCard admin={admin} readOnly={admin}
                   sessionId={sessionId}
                   onEnabled={registry => setSession(current => current ? { ...current, trust_registry: registry } : current)}
                 />
               )}
-              <StackConfigEditor sessionId={sessionId} vtaOnly={!isFullStack} />
+              <StackConfigEditor readOnly={admin} sessionId={sessionId} vtaOnly={!isFullStack} />
             </>
           )}
           <SessionExportCard
             session={session}
             sessionId={sessionId}
-            retentionDays={fullstackAccess ? 30 : 7}
+            admin={admin}
+            retentionDays={admin || portal?.fullstackAccess ? 30 : 7}
           />
         </div>
         <div className="session-danger-zone">
@@ -560,7 +541,7 @@ function SessionDetailContent() {
             </div>
             <div className="dialog-footer">
               <button className="btn btn-ghost" onClick={() => setShowDeleteConfirm(false)}>Cancel</button>
-              <button className="btn btn-destructive" onClick={handleDelete} disabled={maintenance?.enabled || deleting || deleteInput !== name}>
+              <button className="btn btn-destructive" onClick={handleDelete} disabled={maintenanceBlocked || deleting || deleteInput !== name}>
                 {deleting ? 'Deleting…' : 'Delete Agent'}
               </button>
             </div>
@@ -569,11 +550,11 @@ function SessionDetailContent() {
       )}
 
       {showRecovery && (
-        <SessionRecoveryModal
+        <SessionRecoveryModal admin={admin}
           session={session}
           onClose={started => {
             setShowRecovery(false)
-            if (started) api.getSession(sessionId).then(setSession).catch(() => {})
+            if (started) getSession(sessionId).then(setSession).catch(() => {})
           }}
         />
       )}
