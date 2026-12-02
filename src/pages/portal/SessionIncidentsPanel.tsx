@@ -6,7 +6,7 @@ import { api, type Incident, type IncidentListOptions, type IncidentStatus } fro
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -14,7 +14,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 const PAGE_SIZE = 10
-const INCIDENT_GRID_COLUMNS = 'xl:grid-cols-[2rem_minmax(16rem,1fr)_5rem_10.5rem_10.5rem_5rem_7rem_7.5rem]'
 
 type RangeFilter = IncidentListOptions['range']
 type StatusFilter = IncidentStatus | 'all'
@@ -319,108 +318,107 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
         </Card>
       ) : (
         <Card className="gap-0 py-0">
-          <CardHeader className={cn('hidden items-center gap-3 border-b bg-muted/30 px-4 py-2.5 text-xs font-medium text-muted-foreground xl:grid', INCIDENT_GRID_COLUMNS)}>
-            <Checkbox
-              aria-label="Select all unread incidents on this page"
-              checked={allPageSelected ? true : somePageSelected ? 'indeterminate' : false}
-              disabled={unreadPageIds.length === 0 || markingRead !== null}
-              onCheckedChange={checked => {
-                const selected = checked === true
-                setSelectedIds(current => {
-                  const next = new Set(current)
-                  for (const incidentId of unreadPageIds) {
-                    if (selected) next.add(incidentId)
-                    else next.delete(incidentId)
-                  }
-                  return next
-                })
-              }}
-            />
-            <span className="pl-7">Incident</span>
-            <span>Usage</span>
-            <span>Started</span>
-            <span>Resolved</span>
-            <span>Duration</span>
-            <span>Status</span>
-            <span>Logs</span>
-          </CardHeader>
-          <CardContent className="p-0">
-            {incidents.map(incident => {
-              const firing = incident.status === 'firing'
-              const unread = !incident.read_at
-              const selected = selectedIds.has(incident.id)
-              const summary = (insideButton: boolean) => (
-                <span className="flex min-w-0 items-center gap-3">
-                  <span className="shrink-0" title={`${incident.severity} incident`}>
-                    {incident.severity === 'critical'
-                      ? <TriangleAlert data-icon="inline-start" className={cn(!insideButton && 'size-4', 'text-destructive')} />
-                      : <Bell data-icon="inline-start" className={cn(!insideButton && 'size-4', 'text-muted-foreground')} />}
-                  </span>
-                  <span className="flex min-w-0 flex-col gap-1">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className={cn('truncate', unread ? 'font-semibold' : 'font-medium')}>{incident.title}</span>
-                      {unread && <Badge variant="secondary">Unread</Badge>}
-                    </span>
-                    <span className="truncate text-xs font-normal text-muted-foreground">
-                      {componentLabels[incident.component]}
-                      <span className="xl:hidden">
-                        {' · '}{incident.usage_percent !== undefined ? `${incident.usage_percent.toFixed(1)}%` : 'No value'}{' · '}{incidentDuration(incident)}
+          <CardContent role="region" aria-label="Incident list" tabIndex={0} className="overflow-x-auto p-0 focus-visible:-outline-offset-2">
+            <table className="p-table">
+              <thead>
+                <tr>
+                  <th scope="col">
+                    <Checkbox
+                      aria-label="Select all unread incidents on this page"
+                      checked={allPageSelected ? true : somePageSelected ? 'indeterminate' : false}
+                      disabled={unreadPageIds.length === 0 || markingRead !== null}
+                      onCheckedChange={checked => {
+                        const selected = checked === true
+                        setSelectedIds(current => {
+                          const next = new Set(current)
+                          for (const incidentId of unreadPageIds) {
+                            if (selected) next.add(incidentId)
+                            else next.delete(incidentId)
+                          }
+                          return next
+                        })
+                      }}
+                    />
+                  </th>
+                  <th scope="col">Incident</th>
+                  <th scope="col">Usage</th>
+                  <th scope="col">Started</th>
+                  <th scope="col">Resolved</th>
+                  <th scope="col">Duration</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Logs</th>
+                </tr>
+              </thead>
+              <tbody>
+                {incidents.map(incident => {
+                  const firing = incident.status === 'firing'
+                  const unread = !incident.read_at
+                  const selected = selectedIds.has(incident.id)
+                  const summary = (
+                    <span className="flex w-64 items-center gap-3">
+                      <span className="shrink-0" title={`${incident.severity} incident`}>
+                        {incident.severity === 'critical'
+                          ? <TriangleAlert data-icon="inline-start" className={cn(!unread && 'size-4', 'text-destructive')} />
+                          : <Bell data-icon="inline-start" className={cn(!unread && 'size-4', 'text-muted-foreground')} />}
+                      </span>
+                      <span className="flex min-w-0 flex-col gap-1">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className={cn('truncate', unread ? 'font-semibold' : 'font-medium')}>{incident.title}</span>
+                          {unread && <Badge variant="secondary">Unread</Badge>}
+                        </span>
+                        <span className="text-xs font-normal text-muted-foreground">{componentLabels[incident.component]}</span>
                       </span>
                     </span>
-                  </span>
-                </span>
-              )
-              return (
-                <div
-                  key={incident.id}
-                  className={cn(
-                    'grid grid-cols-[2rem_minmax(0,1fr)_auto_auto] items-center gap-3 border-b px-4 py-3 last:border-b-0',
-                    INCIDENT_GRID_COLUMNS,
-                    selected ? 'bg-muted/50' : unread && 'bg-muted/30',
-                  )}
-                >
-                  <Checkbox
-                    aria-label={`Select ${incident.title}`}
-                    checked={selected}
-                    disabled={!unread || markingRead !== null}
-                    onCheckedChange={checked => toggleSelection(incident.id, checked === true)}
-                  />
-                  {unread ? (
-                    <Button
-                      variant="ghost"
-                      className="h-auto min-w-0 justify-start p-0! text-left whitespace-normal"
-                      onClick={() => void markRead(incident)}
-                      aria-label={`Mark ${incident.title} as read`}
-                    >
-                      {summary(true)}
-                    </Button>
-                  ) : summary(false)}
-                  <span className="hidden font-semibold tabular-nums xl:block">
-                    {incident.usage_percent !== undefined ? `${incident.usage_percent.toFixed(1)}%` : '—'}
-                  </span>
-                  <span className="hidden whitespace-nowrap xl:block">{formatDate(incident.started_at)}</span>
-                  <span className="hidden whitespace-nowrap xl:block">{incident.resolved_at ? formatDate(incident.resolved_at) : '—'}</span>
-                  <span className="hidden font-medium xl:block">{incidentDuration(incident)}</span>
-                  <span className="flex shrink-0 items-center justify-start">
-                    <Badge variant={firing ? 'destructive' : 'outline'}>
-                      {!firing && <CheckCircle2 data-icon="inline-start" />}
-                      {firing ? 'Active' : 'Resolved'}
-                    </Badge>
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="w-full justify-start"
-                    aria-label={`Download logs for ${incident.title}`}
-                    onClick={() => void downloadLogs(incident)}
-                    disabled={downloading === incident.id}
-                  >
-                    <Download data-icon="inline-start" />
-                    <span className="hidden xl:inline">{downloading === incident.id ? 'Preparing…' : 'Download logs'}</span>
-                  </Button>
-                </div>
-              )
-            })}
+                  )
+                  return (
+                    <tr key={incident.id} className={selected ? 'bg-muted/50' : unread ? 'bg-muted/30' : undefined}>
+                      <td>
+                        <Checkbox
+                          aria-label={`Select ${incident.title}`}
+                          checked={selected}
+                          disabled={!unread || markingRead !== null}
+                          onCheckedChange={checked => toggleSelection(incident.id, checked === true)}
+                        />
+                      </td>
+                      <td>
+                        {unread ? (
+                          <Button
+                            variant="ghost"
+                            className="h-auto min-w-0 justify-start p-0! text-left whitespace-normal"
+                            onClick={() => void markRead(incident)}
+                            aria-label={`Mark ${incident.title} as read`}
+                          >
+                            {summary}
+                          </Button>
+                        ) : summary}
+                      </td>
+                      <td className="font-semibold tabular-nums">{incident.usage_percent !== undefined ? `${incident.usage_percent.toFixed(1)}%` : '—'}</td>
+                      <td className="whitespace-nowrap">{formatDate(incident.started_at)}</td>
+                      <td className="whitespace-nowrap">{incident.resolved_at ? formatDate(incident.resolved_at) : '—'}</td>
+                      <td className="whitespace-nowrap font-medium">{incidentDuration(incident)}</td>
+                      <td>
+                        <Badge variant={firing ? 'destructive' : 'outline'}>
+                          {!firing && <CheckCircle2 data-icon="inline-start" />}
+                          {firing ? 'Active' : 'Resolved'}
+                        </Badge>
+                      </td>
+                      <td>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          aria-label={`Download logs for ${incident.title}`}
+                          onClick={() => void downloadLogs(incident)}
+                          disabled={downloading === incident.id}
+                        >
+                          <Download data-icon="inline-start" />
+                          {downloading === incident.id ? 'Preparing…' : 'Download logs'}
+                        </Button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </CardContent>
           <CardFooter className="flex flex-wrap justify-between gap-3 bg-transparent px-4 py-3 text-sm text-muted-foreground">
             <span>Showing {firstRecord}–{lastRecord} of {total}</span>
