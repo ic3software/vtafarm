@@ -10,11 +10,13 @@ export function TrustRegistryImagePicker({
   image,
   onChange,
   admin = false,
+  disabled = false,
   preselectDefault = false,
 }: {
   image: string
   onChange: (image: string) => void
   admin?: boolean
+  disabled?: boolean
   /** Select the default image (see preferredImage) once the list loads, if nothing is chosen yet. */
   preselectDefault?: boolean
 }) {
@@ -37,7 +39,7 @@ export function TrustRegistryImagePicker({
   }, [preselectDefault, image, images, onChange])
   return <div className="p-col gap-8">
     <label className="p-label" htmlFor="trust-registry-image">Trust Registry image</label>
-    <Select value={image} onValueChange={onChange} disabled={!images.length}>
+    <Select value={image} onValueChange={onChange} disabled={disabled || !images.length}>
       <SelectTrigger id="trust-registry-image" className="w-full"><SelectValue placeholder={error ? 'Images unavailable' : images.length ? 'Select an image' : 'Loading images…'} /></SelectTrigger>
       <SelectContent position="popper" align="start" className="w-(--radix-select-trigger-width)" style={{ maxHeight: 'min(18rem, var(--radix-select-content-available-height))' }}>
         {images.map(option => <SelectItem key={option.image} value={option.image} className="p-mono">{imageLabel(option)}</SelectItem>)}
@@ -50,10 +52,12 @@ export function TrustRegistryImagePicker({
 export function TrustRegistryCard({
   sessionId,
   admin = false,
+  readOnly = false,
   onEnabled,
 }: {
   sessionId: string
   admin?: boolean
+  readOnly?: boolean
   onEnabled?: (registry: TrustRegistryState) => void
 }) {
   const { state: maintenance } = useMaintenance()
@@ -71,7 +75,9 @@ export function TrustRegistryCard({
     let active = true
     const load = async () => {
       try {
-        const state = await (admin ? api.adminGetTrustRegistry() : api.getTrustRegistry(sessionId))
+        const state = readOnly
+          ? await api.adminGetSessionTrustRegistry(sessionId)
+          : await (admin ? api.adminGetTrustRegistry() : api.getTrustRegistry(sessionId))
         if (active) {
           setRegistry(state)
           setImage(current => current || state.image)
@@ -87,9 +93,10 @@ export function TrustRegistryCard({
     void load()
     const interval = setInterval(() => { void load() }, 3000)
     return () => { active = false; clearInterval(interval) }
-  }, [sessionId, admin, refresh, onEnabled])
+  }, [sessionId, admin, readOnly, refresh, onEnabled])
 
   async function enable() {
+    if (readOnly) return
     setSubmitting(true); setError('')
     enableRequested.current = true
     try {
@@ -150,9 +157,9 @@ export function TrustRegistryCard({
       {!registry && !loadError && <p className="p-muted text-sm">Loading Registry status…</p>}
       {registry && registry.state !== 'disabled' && <TrustRegistryDetails registry={registry} />}
       {registry && !active && !enabling && <>
-        <TrustRegistryImagePicker image={image} onChange={setImage} admin={admin} preselectDefault />
+        <TrustRegistryImagePicker image={image} onChange={setImage} admin={admin} disabled={readOnly} preselectDefault />
         <div className="p-row center" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="btn btn-default btn-sm" disabled={maintenanceBlocked || !image || submitting || !!loadError} title={maintenanceBlocked ? 'Maintenance mode is active' : undefined} onClick={() => void enable()}>{submitting ? 'Starting…' : registry.state === 'failed' ? 'Retry enablement' : 'Enable Trust Registry'}</button>
+          <button type="button" className="btn btn-default btn-sm" disabled={readOnly || maintenanceBlocked || !image || submitting || !!loadError} title={maintenanceBlocked ? 'Maintenance mode is active' : undefined} onClick={() => void enable()}>{submitting ? 'Starting…' : registry.state === 'failed' ? 'Retry enablement' : 'Enable Trust Registry'}</button>
         </div>
       </>}
     </div>

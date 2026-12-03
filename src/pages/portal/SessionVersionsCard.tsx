@@ -75,9 +75,12 @@ interface SessionVersionsCardProps {
   admin?: boolean
 }
 
-function sessionUpgradeFromBatch(batch: UpgradeBatchDetail, sessionId: string): SessionUpgrade {
+type DisplayUpgrade = SessionUpgrade & { sharedBatch?: boolean }
+
+function sessionUpgradeFromBatch(batch: UpgradeBatchDetail, sessionId: string): DisplayUpgrade {
   return {
     id: batch.id,
+    sharedBatch: batch.tasks.some(task => task.session_id !== sessionId),
     status: batch.status,
     components: batch.components,
     created_at: batch.created_at,
@@ -100,8 +103,8 @@ export function SessionVersionsCard({ session, onUpgraded, admin = false }: Sess
   const [registryState, setRegistryState] = useState<{ active: boolean; image: string }>({ active: false, image: '' })
   useEffect(() => {
     if (session.mode !== 'full_stack') return
-    const load = admin ? () => api.adminGetTrustRegistry() : () => api.getTrustRegistry(session.id)
-    const poll = () => { void load().then(state => setRegistryState({ active: state.state === 'active', image: state.image })).catch(() => {}) }
+    const load = admin ? api.adminGetSessionTrustRegistry : api.getTrustRegistry
+    const poll = () => { void load(session.id).then(state => setRegistryState({ active: state.state === 'active', image: state.image })).catch(() => {}) }
     poll()
     const interval = setInterval(poll, 5000)
     return () => clearInterval(interval)
@@ -111,7 +114,7 @@ export function SessionVersionsCard({ session, onUpgraded, admin = false }: Sess
   if (registryState.active) components.push('trust-registry')
   const [rows, setRows] = useState<Partial<Record<UpgradeComponent, ComponentRow>> | null>(null)
   const [selected, setSelected] = useState<Partial<Record<UpgradeComponent, string>>>({})
-  const [upgrade, setUpgrade] = useState<SessionUpgrade | null>(null)
+  const [upgrade, setUpgrade] = useState<DisplayUpgrade | null>(null)
   const [showResult, setShowResult] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -209,7 +212,7 @@ export function SessionVersionsCard({ session, onUpgraded, admin = false }: Sess
   }
 
   function actOnBatch(action: (id: number) => Promise<unknown>) {
-    if (!admin || !upgrade) return
+    if (!admin || !upgrade || upgrade.sharedBatch) return
     setBusy(true)
     setError('')
     action(upgrade.id)
@@ -279,7 +282,7 @@ export function SessionVersionsCard({ session, onUpgraded, admin = false }: Sess
                 Upgrade paused after a failure. Review the error above, then resume the remaining tasks or cancel the batch.
               </p>
             )}
-            {admin && (upgrade.status === 'running' || paused) && (
+            {admin && !upgrade.sharedBatch && (upgrade.status === 'running' || paused) && (
               <div className="p-row gap-8 wrap-flex">
                 {paused && !hasActiveTask && (
                   <button className="btn btn-default btn-sm" disabled={busy} onClick={() => actOnBatch(api.resumeUpgrade)}>

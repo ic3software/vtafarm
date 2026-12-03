@@ -17,7 +17,7 @@ const LABELS: Record<UpgradeComponent, string> = {
 const EDIT_COMPONENTS: UpgradeComponent[] = ['vta', 'vtc', 'mediator', 'dids']
 const VTA_ONLY_COMPONENTS: UpgradeComponent[] = ['vta']
 
-export function StackConfigEditor({ sessionId, admin = false, vtaOnly = false }: { sessionId?: string; admin?: boolean; vtaOnly?: boolean }) {
+export function StackConfigEditor({ sessionId, admin = false, readOnly = false, vtaOnly = false }: { sessionId?: string; admin?: boolean; readOnly?: boolean; vtaOnly?: boolean }) {
   const { state: maintenance } = useMaintenance()
   const maintenanceBlocked = !admin && maintenance?.enabled === true
   const components = vtaOnly ? VTA_ONLY_COMPONENTS : EDIT_COMPONENTS
@@ -52,7 +52,7 @@ export function StackConfigEditor({ sessionId, admin = false, vtaOnly = false }:
     try {
       const response = admin
         ? await api.getPlatformStackConfig(component)
-        : await api.getStackConfig(sessionId!, component)
+        : await (readOnly ? api.adminGetSessionConfig : api.getStackConfig)(sessionId!, component)
       setContent(response.content)
       setLoaded(true)
     } catch (err) {
@@ -137,14 +137,14 @@ export function StackConfigEditor({ sessionId, admin = false, vtaOnly = false }:
         <div className="card-header">
           <h3 className="card-title">TOML configuration</h3>
           <p className="card-desc">
-            Applying changes <strong>{vtaOnly ? 'briefly restarts your VTA' : 'briefly restarts only the selected component'}</strong>. If it fails, the previous configuration is restored when possible.
+            Applying changes <strong>{vtaOnly ? 'briefly restarts the VTA' : 'briefly restarts only the selected component'}</strong>. If it fails, the previous configuration is restored when possible.
           </p>
         </div>
         <div className="card-content p-col gap-12" style={{ paddingTop: 14 }}>
           <div className="p-row gap-8 wrap-flex">
             {components.map(component => (
               <button key={component} className="btn btn-outline btn-sm" onClick={() => showEditor(component)}>
-                Edit {LABELS[component]}
+                {readOnly ? 'View' : 'Edit'} {LABELS[component]}
               </button>
             ))}
           </div>
@@ -156,7 +156,7 @@ export function StackConfigEditor({ sessionId, admin = false, vtaOnly = false }:
         <div className="p-overlay">
           <div className="p-dialog" style={{ maxWidth: 960, maxHeight: '92vh', display: 'flex', flexDirection: 'column' }}>
             <div className="dialog-header">
-              <h3 className="dialog-title">Edit {LABELS[active]} configuration</h3>
+              <h3 className="dialog-title">{readOnly ? 'View' : 'Edit'} {LABELS[active]} configuration</h3>
               <p className="dialog-desc">
                 This file may contain credentials. Do not paste it into tickets, chat, or source control.
               </p>
@@ -190,6 +190,7 @@ export function StackConfigEditor({ sessionId, admin = false, vtaOnly = false }:
                     className="p-input p-mono"
                     style={{ minHeight: 390, padding: 12, resize: 'vertical', lineHeight: 1.5, whiteSpace: 'pre', tabSize: 2 }}
                     value={content}
+                    readOnly={readOnly}
                     onChange={event => change(event.target.value)}
                     disabled={validating || applying}
                     spellCheck={false}
@@ -217,14 +218,14 @@ export function StackConfigEditor({ sessionId, admin = false, vtaOnly = false }:
 
             <div className="dialog-footer between">
               <button className="btn btn-ghost" onClick={() => setOpen(false)} disabled={loading || validating || applying}>Close</button>
-              <div className="p-row gap-8">
+              {!readOnly && <div className="p-row gap-8">
                 <button className="btn btn-outline" onClick={validate} disabled={!loaded || loading || validating || applying}>
                   {validating ? 'Checking syntax…' : 'Check TOML syntax'}
                 </button>
                 <button className="btn btn-default" onClick={apply} disabled={maintenanceBlocked || !validated || !confirmed || applying} title={maintenanceBlocked ? 'Maintenance mode is active' : undefined}>
                   {applying ? 'Applying & restarting…' : 'Apply & restart'}
                 </button>
-              </div>
+              </div>}
             </div>
           </div>
         </div>

@@ -460,7 +460,7 @@ export function SessionMetricsPanel({ sessionId, admin = false }: { sessionId: s
                 <EmptyTitle>Monitoring is not enabled</EmptyTitle>
                 <EmptyDescription>
                   {admin
-                    ? 'Monitoring is not configured for this farm. Configure the metrics backend to view platform metrics.'
+                    ? 'Monitoring is not configured for this farm. Configure the metrics backend to view session metrics.'
                     : 'Monitoring has not been enabled by your administrator. Please contact your administrator for assistance.'}
                 </EmptyDescription>
               </EmptyHeader>

@@ -56,13 +56,12 @@ function incidentDuration(incident: Incident): string {
   return incident.downtime_seconds !== undefined ? formatDuration(incident.downtime_seconds) : 'Resolved'
 }
 
-interface SessionIncidentsPanelProps {
-  sessionId: string
-  unreadCount: number
-  onIncidentsRead: (count: number) => void
-}
+type SessionIncidentsPanelProps = { sessionId: string } & (
+  | { admin: true; unreadCount?: never; onIncidentsRead?: never }
+  | { admin?: false; unreadCount: number; onIncidentsRead: (count: number) => void }
+)
 
-export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead }: SessionIncidentsPanelProps) {
+export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, onIncidentsRead }: SessionIncidentsPanelProps) {
   const requestSequence = useRef(0)
   const [searchParams, setSearchParams] = useSearchParams()
   const range = rangeFromQuery(searchParams.get('range'))
@@ -87,7 +86,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
       status: status === 'all' ? undefined : status,
       page,
       limit: PAGE_SIZE,
-    }).then(result => {
+    }, admin).then(result => {
       if (requestId !== requestSequence.current) return
       setIncidents(result.incidents)
       setTotal(result.total ?? result.incidents.length)
@@ -101,7 +100,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
     }).finally(() => {
       if (requestId === requestSequence.current) setLoadedQuery(queryKey)
     })
-  }, [page, queryKey, range, sessionId, status])
+  }, [admin, page, queryKey, range, sessionId, status])
 
   async function refresh() {
     const requestId = ++requestSequence.current
@@ -113,7 +112,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
         status: status === 'all' ? undefined : status,
         page,
         limit: PAGE_SIZE,
-      })
+      }, admin)
       if (requestId !== requestSequence.current) return
       setIncidents(result.incidents)
       setTotal(result.total ?? result.incidents.length)
@@ -137,7 +136,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
         next.delete(incident.id)
         return next
       })
-      onIncidentsRead(1)
+      onIncidentsRead?.(1)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not update the incident')
     }
@@ -163,7 +162,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
       const readAt = new Date().toISOString()
       setIncidents(current => current.map(incident => selected.has(incident.id) ? { ...incident, read_at: incident.read_at ?? readAt } : incident))
       setSelectedIds(new Set())
-      onIncidentsRead(result.updated)
+      onIncidentsRead?.(result.updated)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not mark selected incidents read')
     } finally {
@@ -179,7 +178,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
       const readAt = new Date().toISOString()
       setIncidents(current => current.map(incident => ({ ...incident, read_at: incident.read_at ?? readAt })))
       setSelectedIds(new Set())
-      onIncidentsRead(result.updated)
+      onIncidentsRead?.(result.updated)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not mark all incidents read')
     } finally {
@@ -191,7 +190,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
     setDownloading(incident.id)
     setError('')
     try {
-      await api.exportSessionIncidentLogs(sessionId, incident.id)
+      await api.exportSessionIncidentLogs(sessionId, incident.id, admin)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not download related logs')
     } finally {
@@ -267,7 +266,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {selectedIds.size > 0 && (
+          {!admin && selectedIds.size > 0 && (
             <>
               <span className="text-sm text-muted-foreground">{selectedIds.size} selected</span>
               <Button size="sm" onClick={() => void markSelectedRead()} disabled={markingRead !== null}>
@@ -276,7 +275,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
               </Button>
             </>
           )}
-          <Button
+          {!admin && <Button
             size="sm"
             variant="outline"
             onClick={() => void markAllRead()}
@@ -284,7 +283,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
           >
             <CheckCheck data-icon="inline-start" />
             {markingRead === 'all' ? 'Marking all read…' : 'Mark all as read'}
-          </Button>
+          </Button>}
           <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={refreshing || loading || markingRead !== null}>
             <RefreshCw data-icon="inline-start" className={refreshing ? 'animate-spin' : undefined} />
             Refresh
@@ -322,7 +321,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
             <table className="p-table">
               <thead>
                 <tr>
-                  <th scope="col">
+                  {!admin && <th scope="col">
                     <Checkbox
                       aria-label="Select all unread incidents on this page"
                       checked={allPageSelected ? true : somePageSelected ? 'indeterminate' : false}
@@ -339,7 +338,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
                         })
                       }}
                     />
-                  </th>
+                  </th>}
                   <th scope="col">Incident</th>
                   <th scope="col">Usage</th>
                   <th scope="col">Started</th>
@@ -352,7 +351,7 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
               <tbody>
                 {incidents.map(incident => {
                   const firing = incident.status === 'firing'
-                  const unread = !incident.read_at
+                  const unread = !admin && !incident.read_at
                   const selected = selectedIds.has(incident.id)
                   const summary = (
                     <span className="flex w-64 items-center gap-3">
@@ -372,14 +371,14 @@ export function SessionIncidentsPanel({ sessionId, unreadCount, onIncidentsRead 
                   )
                   return (
                     <tr key={incident.id} className={selected ? 'bg-muted/50' : unread ? 'bg-muted/30' : undefined}>
-                      <td>
+                      {!admin && <td>
                         <Checkbox
                           aria-label={`Select ${incident.title}`}
                           checked={selected}
                           disabled={!unread || markingRead !== null}
                           onCheckedChange={checked => toggleSelection(incident.id, checked === true)}
                         />
-                      </td>
+                      </td>}
                       <td>
                         {unread ? (
                           <Button

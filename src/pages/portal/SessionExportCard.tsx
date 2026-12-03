@@ -10,7 +10,7 @@ export function SessionExportCard({
   retentionDays,
   admin = false,
 }: {
-  session: SetupSession
+  session: Pick<SetupSession, 'status' | 'log_source'>
   sessionId: string
   retentionDays: 7 | 30
   admin?: boolean
