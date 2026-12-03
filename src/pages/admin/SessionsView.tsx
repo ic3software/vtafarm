@@ -1,32 +1,45 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, ALL_COMPONENTS, type AdminSetupSession, type SetupMode, type SetupStatus, type UpgradeBatchSummary, type UpgradeComponent } from '@/lib/api'
+import { api, ALL_COMPONENTS, type AdminSessionResourceSummary, type AdminSetupSession, type SetupMode, type SetupStatus, type UpgradeBatchSummary, type UpgradeComponent } from '@/lib/api'
 import { UpgradeModal } from './UpgradeModal'
 import { ResourceModal } from './ResourceModal'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { pageNumbers } from '@/lib/utils'
 
-const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC'
+const createdAtFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' })
 
-function fmt(iso: string) {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: browserTz })
+function ResourceLine({ resource }: { resource: AdminSessionResourceSummary }) {
+  return (
+    <span className="inline-flex items-center gap-2 text-xs">
+      <span>
+        <span className="p-muted">{resource.component} </span>
+        CPU {resource.cpu_request || '—'} / {resource.cpu_limit || 'Unlimited'} · Memory {resource.memory_request || '—'} / {resource.memory_limit || 'Unlimited'}
+      </span>
+      <Badge variant="outline" className={`p-badge ${resource.customized ? 'badge-warning' : 'badge-success'}`}>
+        {resource.customized ? 'Customized' : 'Default'}
+      </Badge>
+    </span>
+  )
 }
 
-// What an admin reads off this column is how old a session is, not the minute
-// it was created — and the full timestamp was the widest thing in the table.
-// The exact value stays one hover away, on the cell's title.
-const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
-const RELATIVE_UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
-  ['year', 31536000], ['month', 2592000], ['week', 604800],
-  ['day', 86400], ['hour', 3600], ['minute', 60],
-]
-
-function relTime(iso: string) {
-  const secs = (Date.now() - new Date(iso).getTime()) / 1000
-  for (const [unit, size] of RELATIVE_UNITS) {
-    if (Math.abs(secs) >= size) return rtf.format(-Math.round(secs / size), unit)
-  }
-  return rtf.format(-Math.round(secs), 'second')
+function ResourceSettings({ resources }: { resources: AdminSessionResourceSummary[] }) {
+  if (!resources?.length) return <span className="p-muted">Unavailable</span>
+  const [first, ...rest] = resources
+  if (!rest.length) return <ResourceLine resource={first} />
+  return (
+    <details className="group">
+      <summary className="flex w-fit cursor-pointer items-center gap-2">
+        <ResourceLine resource={first} />
+        <span className="p-muted group-open:hidden">+{rest.length}</span>
+        <span className="p-muted hidden group-open:inline">−</span>
+      </summary>
+      {rest.map(resource => (
+        <div key={resource.component} className="mt-1"><ResourceLine resource={resource} /></div>
+      ))}
+    </details>
+  )
 }
 
 function statusBadge(status: string) {
@@ -416,22 +429,24 @@ export function SessionsView() {
                   onChange={togglePageSelection} aria-label="Select all running sessions on this page" />
               </th>
               <th>Session</th>
-              <th style={{ width: '28%' }}>User</th>
+              <th>User</th>
               <th>Mode</th>
               <th>Status</th>
-              <th>Created</th>
+              <th title="CPU and memory values show request / limit">Current resource settings</th>
+              <th>Edit Resources</th>
+              <th>Created at</th>
             </tr>
           </thead>
           <tbody>
             {loading && sessions.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ textAlign: 'center', padding: '20px 0', color: 'var(--muted-foreground)', fontSize: 13 }}>
+                <td colSpan={8} style={{ textAlign: 'center', padding: '20px 0', color: 'var(--muted-foreground)', fontSize: 13 }}>
                   Loading…
                 </td>
               </tr>
             ) : sessions.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ textAlign: 'center', padding: '20px 0', color: 'var(--muted-foreground)', fontSize: 13 }}>
+                <td colSpan={8} style={{ textAlign: 'center', padding: '20px 0', color: 'var(--muted-foreground)', fontSize: 13 }}>
                   {searchQuery || modeFilter || statusFilter ? 'No sessions match these filters.' : 'No sessions yet.'}
                 </td>
               </tr>
@@ -457,8 +472,18 @@ export function SessionsView() {
                 <td title={s.error_msg || undefined}>
                   <span className={`p-badge ${statusBadge(s.status)}`}>{statusLabel(s.status)}</span>
                 </td>
-                <td title={fmt(s.created_at)} style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>
-                  {relTime(s.created_at)}
+                <td><ResourceSettings resources={s.resources} /></td>
+                <td>
+                  <Button type="button" size="sm" variant="outline"
+                    disabled={s.status !== 'running'}
+                    aria-label={`Edit resources for ${s.vta_name}`}
+                    onClick={() => setModal({ kind: 'resources', sessions: [{ id: s.vta_name, mode: s.mode }] })}
+                  >
+                    Edit
+                  </Button>
+                </td>
+                <td style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>
+                  <time dateTime={s.created_at}>{createdAtFormat.format(new Date(s.created_at))}</time>
                 </td>
               </tr>
             ))}
