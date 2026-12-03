@@ -1,5 +1,23 @@
 # Changelog
 
+## [v0.23.2] - 2026-12-03
+
+### Added
+
+- Administrators can open a session from the sessions list to inspect its
+  configuration, metrics, incidents, and live logs. Returning to the list
+  restores the search, filters, and page.
+
+### Fixed
+
+- Incident log download buttons stay accessible on narrow screens.
+
+### Changed
+
+- Updated React Router, Recharts, Vite, the Vite React plugin, and shadcn.
+
+Requires vtafarm-api 0.23.2.
+
 ## [v0.23.1] - 2026-11-27
 
 ### Fixed
