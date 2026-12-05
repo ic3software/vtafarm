@@ -1,5 +1,19 @@
 # Changelog
 
+## [v0.23.3] - 2026-12-05
+
+### Added
+
+- Session owners can restart individual services from a running session's
+  Settings tab. Administrators can do the same from a tenant session or
+  from Platform Stack settings.
+
+### Fixed
+
+- Pool batch creation errors stay visible when the inventory refreshes.
+
+Requires vtafarm-api 0.23.3.
+
 ## [v0.23.2] - 2026-12-03
 
 ### Added
