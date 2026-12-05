@@ -16,6 +16,7 @@ import { TrustRegistryCard, TrustRegistryImagePicker } from '../TrustRegistryCar
 import { StackConfigEditor } from '../StackConfigEditor'
 import { SessionExportCard } from '../portal/SessionExportCard'
 import { SessionVersionsCard } from '../portal/SessionVersionsCard'
+import { SessionServicesCard } from '../portal/SessionServicesCard'
 import { ResourceModal } from './ResourceModal'
 
 // The farm's own full_stack, running under our zone's fixed labels —
@@ -304,6 +305,11 @@ function PlatformStackTabs({
         hidden={activeTab !== 'settings'}
       >
         <div className="session-settings-column">
+          {session.status === 'running' && (
+            <SessionServicesCard admin session={session} onRestarted={component => {
+              if (component === 'vta') onVtaRestarted()
+            }} />
+          )}
           <SessionVersionsCard admin session={session} onUpgraded={() => { void onStackUpdated() }} />
           <div className="p-card">
             <div className="card-header">
@@ -503,6 +509,7 @@ export function PlatformStackView() {
         status: stack.status ?? 'running',
         log_source: stack.log_source,
         mode: 'full_stack',
+        trust_registry: stack.trust_registry,
         urls: stack.urls,
         collected: stack.collected,
         action_required: stack.action_required,
