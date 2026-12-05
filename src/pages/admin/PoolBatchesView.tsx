@@ -32,16 +32,17 @@ export function PoolBatchesView() {
   const [selectedImage, setSelectedImage] = useState('')
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
-  const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
+  const [createError, setCreateError] = useState('')
 
   const load = useCallback(async () => {
     try {
       const [nextBatches, nextDashboard] = await Promise.all([api.listPoolBatches(), api.adminDashboard()])
       setBatches(nextBatches)
       setDashboard(nextDashboard)
-      setError('')
+      setLoadError('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load pooled VTA inventory')
+      setLoadError(err instanceof Error ? err.message : 'Failed to load pooled VTA inventory')
     } finally {
       setLoading(false)
     }
@@ -99,19 +100,19 @@ export function PoolBatchesView() {
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!label.trim()) {
-      setError('Enter a batch name.')
+      setCreateError('Enter a batch name.')
       return
     }
     if (!validCount) {
-      setError(`Enter a number between 1 and ${available}.`)
+      setCreateError(`Enter a number between 1 and ${available}.`)
       return
     }
     if (!selectedImage) {
-      setError('Select a VTA image.')
+      setCreateError('Select a VTA image.')
       return
     }
     setCreating(true)
-    setError('')
+    setCreateError('')
     try {
       const created = await api.createPoolBatch(
         label.trim(), parsedCount, selectedImage, purpose, crypto.randomUUID(),
@@ -122,7 +123,7 @@ export function PoolBatchesView() {
       if (apiError.reason === 'insufficient_capacity' && apiError.available !== undefined) {
         setCount(String(apiError.available || ''))
       }
-      setError(err instanceof Error ? err.message : 'Failed to create pool batch')
+      setCreateError(err instanceof Error ? err.message : 'Failed to create pool batch')
       await load()
     } finally {
       setCreating(false)
@@ -237,7 +238,7 @@ export function PoolBatchesView() {
               )}
             </div>
           </div>
-          {error && <p className="pool-form-error">{error}</p>}
+          {createError && <p className="pool-form-error" role="alert">{createError}</p>}
           <div>
             <button className="btn btn-default" type="submit"
               disabled={creating || !label.trim() || !validCount || !selectedImage}>
@@ -250,6 +251,7 @@ export function PoolBatchesView() {
       <div className="p-row pool-list-head">
         <h2 className="card-title">Batches</h2>
       </div>
+      {loadError && <p className="pool-form-error" role="alert">{loadError}</p>}
       {loading ? (
         <div className="p-card"><div className="p-muted pool-empty-row">Loading…</div></div>
       ) : batches.length === 0 ? (
