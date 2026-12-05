@@ -1479,6 +1479,8 @@ export const api = {
   adminGetTrustRegistry: () => req<TrustRegistryState>('GET', '/api/v1/admin/platform-stack/trust-registry'),
   adminEnableTrustRegistry: (image: string) => req<TrustRegistryState>('POST', '/api/v1/admin/platform-stack/trust-registry', { image }),
   getSession: (id: string) => req<SetupSession>('GET', `/api/v1/setup/${id}`),
+  restartSessionService: (id: string, component: UpgradeComponent) =>
+    req<void>('POST', `/api/v1/setup/${encodeURIComponent(id)}/components/${component}/restart`),
   recoverSession: (id: string, components: Array<{ component: UpgradeComponent; image: string }>) =>
     req<{ status: SetupStatus; components: Array<{ component: UpgradeComponent; image: string }> }>(
       'POST', `/api/v1/setup/${encodeURIComponent(id)}/recover`, { components }),

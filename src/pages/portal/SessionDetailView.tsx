@@ -1,11 +1,12 @@
 import { lazy, Suspense, useState, useEffect, useRef, type KeyboardEvent } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Link, useLocation, useParams, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
-import { api, type SetupSession, type ApiError } from '@/lib/api'
+import { api, type SetupSession, type ApiError, type UpgradeComponent } from '@/lib/api'
 import { statusBadge, fullStackPhases, phaseIndex, domainTypeBadge, vtaOnlyPhases, modeLabel } from './portalUtils'
 import { PhaseStepper } from './PhaseStepper'
 import { DidsEnrollAlert, DidsEnrollConfigRow, VtcInstallAlert, VtcInstallConfigRow, CollectedDidsCard, EndpointConfigRows, AdminKeysCard, ConfigLinkRow, ConnectedToCard, TrustRegistryStatusCard } from './FullStackOutputs'
 import { useDidsEnroll, useVtcInstall } from './fullStackHooks'
+import { SessionServicesCard } from './SessionServicesCard'
 import { SessionVersionsCard } from './SessionVersionsCard'
 import { SessionLogConsole } from './SessionLogConsole'
 import { SessionExportCard } from './SessionExportCard'
@@ -83,9 +84,8 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
 
   const [session, setSession] = useState<(SetupSession & { session_number?: number; owner?: string }) | null>(null)
   const [loading, setLoading] = useState(true)
-  // ACL maintenance replaces the VTA pod without changing session.status, so
-  // its completion must explicitly invalidate the otherwise stable stream.
-  const [logStreamGeneration, setLogStreamGeneration] = useState(0)
+  // A replacement pod can have the same service and session status as the old stream.
+  const [logStream, setLogStream] = useState<{ source?: UpgradeComponent; generation: number }>({ generation: 0 })
   const [deleting, setDeleting] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deleteInput, setDeleteInput] = useState('')
@@ -148,8 +148,8 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
     }
   }, [searchParams, setSearchParams])
 
-  function reconnectVtaLogs() {
-    setLogStreamGeneration(generation => generation + 1)
+  function reconnectLogs(source: UpgradeComponent) {
+    setLogStream(previous => ({ source, generation: previous.generation + 1 }))
   }
 
   async function handleDelete() {
@@ -373,9 +373,9 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
           </>
         )}
         <div className="p-grid-2 session-overview-grid" style={{ alignItems: 'start' }}>
-          <SessionLogConsole admin={admin} key={logStreamGeneration} sessionId={sessionId} status={session.status}
+          <SessionLogConsole admin={admin} key={logStream.generation} sessionId={sessionId} status={session.status}
             registryPhase={session.trust_registry?.phase} registryDid={session.trust_registry?.did}
-            followVta={logStreamGeneration > 0} />
+            source={logStream.source} />
           <div>
             {isFullStackCompleted && (
               <CollectedDidsCard
@@ -403,7 +403,7 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
           <VtaConnectionCard key={sessionId} session={session} sessionId={sessionId} vtaDid={vtaDid} ready={isAwaitingAdmin} onSessionChange={setSession} />
         )}
         {session.status === 'running' && (vtaDid ? (
-          <SessionPnmCard sessionId={sessionId} vtaDid={vtaDid} onVtaRestarted={reconnectVtaLogs} />
+          <SessionPnmCard sessionId={sessionId} vtaDid={vtaDid} onVtaRestarted={() => reconnectLogs('vta')} />
         ) : (
           <div className="p-alert alert-warning" role="alert">
             <div className="grow">
@@ -466,6 +466,9 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
         <div className="session-settings-column">
           {session.status === 'running' && (
             <>
+              {!admin && (
+                <SessionServicesCard session={session} onRestarted={reconnectLogs} />
+              )}
               <SessionVersionsCard admin={admin}
                 session={session}
                 onUpgraded={() => getSession(sessionId).then(setSession).catch(() => {})}
