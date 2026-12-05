@@ -7,22 +7,24 @@ import { componentLabels, sessionComponents } from '@/lib/sessionComponents'
 
 interface Props {
   session: SetupSession
+  admin?: boolean
   onRestarted: (component: UpgradeComponent) => void
 }
 
-export function SessionServicesCard({ session, onRestarted }: Props) {
+export function SessionServicesCard({ session, admin = false, onRestarted }: Props) {
   const { state: maintenance } = useMaintenance()
   const [busy, setBusy] = useState<UpgradeComponent | null>(null)
   const [failure, setFailure] = useState<{ component: UpgradeComponent; message: string } | null>(null)
   const components = sessionComponents(session.mode, session.trust_registry?.state === 'active')
-  const disabled = !!maintenance?.enabled || busy !== null
+  const maintenanceBlocked = !admin && maintenance?.enabled
+  const disabled = !!maintenanceBlocked || busy !== null
 
   async function restart(component: UpgradeComponent) {
     if (disabled) return
     setBusy(component)
     setFailure(null)
     try {
-      await api.restartSessionService(session.id, component)
+      await api.restartSessionService(session.id, component, admin)
       onRestarted(component)
     } catch (err) {
       setFailure({ component, message: err instanceof Error && err.message ? err.message : 'Could not confirm service readiness.' })
@@ -72,7 +74,7 @@ export function SessionServicesCard({ session, onRestarted }: Props) {
             </div>
           )
         })}
-        {maintenance?.enabled && <p className="text-sm text-muted-foreground">Restarts are unavailable during maintenance.</p>}
+        {maintenanceBlocked && <p className="text-sm text-muted-foreground">Restarts are unavailable during maintenance.</p>}
       </div>
     </div>
   )

@@ -466,9 +466,7 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
         <div className="session-settings-column">
           {session.status === 'running' && (
             <>
-              {!admin && (
-                <SessionServicesCard session={session} onRestarted={reconnectLogs} />
-              )}
+              <SessionServicesCard admin={admin} session={session} onRestarted={reconnectLogs} />
               <SessionVersionsCard admin={admin}
                 session={session}
                 onUpgraded={() => getSession(sessionId).then(setSession).catch(() => {})}
