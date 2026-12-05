@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { API_BASE, type SetupStatus } from '@/lib/api'
+import { API_BASE, type SetupStatus, type UpgradeComponent } from '@/lib/api'
 
 interface Props {
   sessionId: string
@@ -7,10 +7,10 @@ interface Props {
   admin?: boolean
   registryPhase?: string
   registryDid?: string
-  followVta?: boolean
+  source?: UpgradeComponent
 }
 
-export function SessionLogConsole({ sessionId, status, admin, registryPhase, registryDid, followVta }: Props) {
+export function SessionLogConsole({ sessionId, status, admin, registryPhase, registryDid, source }: Props) {
   const [logs, setLogs] = useState<string[]>([])
   const [error, setError] = useState('')
   const consoleBodyRef = useRef<HTMLDivElement>(null)
@@ -18,8 +18,8 @@ export function SessionLogConsole({ sessionId, status, admin, registryPhase, reg
   useEffect(() => {
     if (['dns_provisioned', 'awaiting_did_publication', 'vta_setup_complete', 'dns_provision', 'awaiting_admin_did'].includes(status)) return
     const base = admin ? '/api/v1/admin/setup-sessions' : '/api/v1/setup'
-    const source = followVta ? '?source=vta' : ''
-    const stream = new EventSource(`${API_BASE}${base}/${encodeURIComponent(sessionId)}/logs${source}`, { withCredentials: true })
+    const query = source ? `?source=${source}` : ''
+    const stream = new EventSource(`${API_BASE}${base}/${encodeURIComponent(sessionId)}/logs${query}`, { withCredentials: true })
     stream.onopen = () => setError('')
     stream.onmessage = event => setLogs(previous => [...previous, event.data])
     stream.addEventListener('done', () => stream.close())
@@ -28,7 +28,7 @@ export function SessionLogConsole({ sessionId, status, admin, registryPhase, reg
       stream.close()
     }
     return () => stream.close()
-  }, [admin, sessionId, status, registryPhase, registryDid, followVta])
+  }, [admin, sessionId, status, registryPhase, registryDid, source])
 
   useEffect(() => {
     const el = consoleBodyRef.current
@@ -39,7 +39,7 @@ export function SessionLogConsole({ sessionId, status, admin, registryPhase, reg
     <div className="p-console">
       <div className="console-head">
         <div className="dots"><span/><span/><span/></div>
-        <span className="p-mono">vtafarm · provision --follow {sessionId}</span>
+        <span className="p-mono">vtafarm · {source ?? 'provision'} --follow {sessionId}</span>
         <span className="grow"/>
         {!error && logs.length > 0 && status !== 'running' && status !== 'failed' && (
           <span className="p-badge badge-warning" style={{ height: 18, fontSize: 10, background: 'color-mix(in srgb, var(--warning) 16%, transparent)' }}>

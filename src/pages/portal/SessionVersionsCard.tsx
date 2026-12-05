@@ -3,13 +3,13 @@ import {
   api,
   type ApiError,
   type SetupSession,
-  type SetupMode,
   type SessionUpgrade,
   type UpgradeBatchDetail,
   type UpgradeComponent,
   type UpgradeTaskStatus,
   type ImageOption,
 } from '@/lib/api'
+import { componentLabels, sessionComponents } from '@/lib/sessionComponents'
 import { imageChangeDirection, imageLabel, imageTag } from '@/lib/utils'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { VersionChangeList } from '@/components/VersionChangeList'
@@ -17,20 +17,6 @@ import { useMaintenance } from '@/contexts/maintenance'
 
 const imageSelectContentStyle = { maxHeight: 'min(18rem, var(--radix-select-content-available-height))' }
 const componentLabelStyle = { flex: '0 0 90px' }
-
-const componentLabels: Record<UpgradeComponent, string> = {
-  vta: 'VTA',
-  mediator: 'Mediator',
-  dids: 'DID Hosting',
-  vtc: 'VTC',
-  'trust-registry': 'Trust Registry',
-}
-
-/** Components a session of this mode runs — mirrors the backend's UpgradeComponentModes. */
-function modeComponents(mode: SetupMode): UpgradeComponent[] {
-  if (mode === 'full_stack') return ['vta', 'mediator', 'dids', 'vtc']
-  return ['vta']
-}
 
 function currentImage(session: SetupSession, component: UpgradeComponent): string {
   if (component === 'vta') return session.vta_image ?? ''
@@ -110,8 +96,7 @@ export function SessionVersionsCard({ session, onUpgraded, admin = false }: Sess
     return () => clearInterval(interval)
   }, [admin, session.id, session.mode])
   const sessionImages = { ...session, trust_registry_image: registryState.image }
-  const components = modeComponents(session.mode)
-  if (registryState.active) components.push('trust-registry')
+  const components = sessionComponents(session.mode, registryState.active)
   const [rows, setRows] = useState<Partial<Record<UpgradeComponent, ComponentRow>> | null>(null)
   const [selected, setSelected] = useState<Partial<Record<UpgradeComponent, string>>>({})
   const [upgrade, setUpgrade] = useState<DisplayUpgrade | null>(null)
