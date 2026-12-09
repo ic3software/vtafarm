@@ -4,12 +4,14 @@ import { memoryMi, memoryOptions } from '@/lib/resourceMemory'
 import {
   api,
   type AdminSessionResources,
+  type VTAVolume,
   type ResourceProfile,
   type UpgradeComponent,
 } from '@/lib/api'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -74,6 +76,61 @@ function selectedResources(row: ResourceRow) {
     memoryRequest: row.memoryRequest || row.defaults.memory_request,
     memoryLimit: row.memoryLimit || row.defaults.memory_limit,
   }
+}
+
+function VolumeSettings({ id }: { id: string }) {
+  const [volume, setVolume] = useState<VTAVolume>()
+  const [selected, setSelected] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [refreshing, setRefreshing] = useState(true)
+  const [revision, setRevision] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    api.adminVTAVolume(id).then(value => {
+      if (active) {
+        setVolume(value)
+        setSelected('')
+        setError('')
+      }
+    }).catch(err => { if (active) setError(String(err)) })
+      .finally(() => { if (active) setRefreshing(false) })
+    return () => { active = false }
+  }, [id, revision])
+
+  async function expand() {
+    setBusy(true)
+    try {
+      setVolume(await api.adminExpandVTAVolume(id, Number(selected)))
+      setError('')
+      setSelected('')
+    } catch (err) {
+      setError(String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="resource-card">
+      <h4>VTA data volume</h4>
+      {volume && <p>Requested {volume.requested} · Current capacity {volume.capacity}</p>}
+      {volume?.conditions?.filter(condition => condition.status === 'True').map(condition =>
+        <p key={condition.type}>{condition.type} {condition.message}</p>)}
+      {!!volume?.options.length && <Select value={selected} onValueChange={setSelected} disabled={busy}>
+        <SelectTrigger aria-label="New volume capacity"><SelectValue placeholder="Choose larger capacity" /></SelectTrigger>
+        <SelectContent><SelectGroup>{volume.options.map(option =>
+          <SelectItem key={option.mi} value={String(option.mi)}>{option.label}</SelectItem>)}</SelectGroup></SelectContent>
+      </Select>}
+      <button type="button" className="btn btn-outline btn-sm" disabled={!selected || busy || refreshing} onClick={expand}>Expand volume</button>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy || refreshing} onClick={() => {
+        setRefreshing(true)
+        setRevision(value => value + 1)
+      }}>Refresh capacity</button>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  )
 }
 
 export function ResourceModal({ sessions, onClose }: Props) {
@@ -165,12 +222,13 @@ export function ResourceModal({ sessions, onClose }: Props) {
     <div className="p-overlay">
       <div className="p-dialog" style={{ maxWidth: 760 }}>
         <div className="dialog-header">
-          <h3 className="dialog-title">CPU and memory resources</h3>
+          <h3 className="dialog-title">Workload resources</h3>
           <p className="dialog-desc">
             {sessions.length === 1 ? sessions[0].id : `${sessions.length} selected sessions`}
           </p>
         </div>
         <div className="dialog-body">
+          {sessions.length === 1 && <VolumeSettings key={sessions[0].id} id={sessions[0].id} />}
           {loading ? <p className="p-muted">Loading current Deployment values…</p> : rows.map(row => (
             <div key={row.component} className="resource-card">
               <div style={{ marginBottom: 12 }}>
