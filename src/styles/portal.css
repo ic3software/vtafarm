@@ -672,8 +672,17 @@
 .portal-root .wrap-flex { flex-wrap: wrap; }
 
 /* --- Resource editor --- */
+.portal-root .resource-review, .portal-root .resource-review-row { display: grid; gap: 12px; }
+.portal-root .resource-review h4 { margin: 0; font-weight: 600; }
+.portal-root .resource-review-row strong { overflow-wrap: anywhere; }
+.portal-root .resource-review-row dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.portal-root .resource-review-row dt { color: var(--muted-foreground); font-size: 12px; }
+.portal-root .resource-review-row dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+.portal-root .resource-review-row label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.portal-root .resource-review-row input { accent-color: var(--primary); }
 .portal-root .resource-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
 .portal-root .resource-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
+.portal-root .resource-fields.resource-usage-fields { align-items: start; }
 .portal-root .resource-fields.with-default { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .portal-root .resource-select { width: 100%; height: 38px; border-radius: calc(var(--radius) - 2px); }
 .portal-root .resource-default { --h: 38px; min-width: 110px; white-space: nowrap; }

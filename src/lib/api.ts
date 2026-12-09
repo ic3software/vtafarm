@@ -512,6 +512,9 @@ export interface WorkloadResource {
   apply_error?: string
 }
 
+type UsageMetric = 'memory_peak_bytes' | 'memory_p95_bytes' | 'cpu_peak_cores' | 'cpu_p95_cores' | 'storage_used_bytes'
+export type WorkloadUsage = Partial<Record<UsageMetric, Record<string, Partial<Record<UpgradeComponent, number>>>>>
+
 export interface ComponentVolume {
   requested: string
   capacity: string
@@ -1221,11 +1224,16 @@ export const api = {
     req<ComponentVolume>('PATCH', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/components/${component}/volume`, { size_mi: sizeMi }),
   adminSessionResources: (id: string) =>
     req<AdminSessionResources>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/resources`),
+  adminResourceUsage: (sessionIds: string[], memoryPeakOnly = false) =>
+    req<WorkloadUsage>('POST',
+      '/api/v1/admin/setup-sessions/resources/usage', { session_ids: sessionIds, memory_peak_only: memoryPeakOnly }),
   adminApplySessionResources: (
     sessionIds: string[],
     resources: Array<{ component: UpgradeComponent; cpu_request: string; cpu_limit: string; memory_request: string; memory_limit: string }>,
+    keepMemoryLimits?: Record<string, UpgradeComponent[]>,
   ) => req<{ results: ResourceApplyResult[] }>('PUT', '/api/v1/admin/setup-sessions/resources', {
     session_ids: sessionIds,
+    keep_memory_limits: keepMemoryLimits,
     resources,
   }),
   adminListImages: (component: UpgradeComponent = 'vta') =>
