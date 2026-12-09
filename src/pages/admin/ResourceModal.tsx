@@ -4,12 +4,14 @@ import { memoryMi, memoryOptions } from '@/lib/resourceMemory'
 import {
   api,
   type AdminSessionResources,
+  type ComponentVolume,
   type ResourceProfile,
   type UpgradeComponent,
 } from '@/lib/api'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -28,6 +30,9 @@ interface ResourceRow {
   cpuLimit: string
   memoryRequest: string
   memoryLimit: string
+  volume?: ComponentVolume
+  volumeError?: string
+  targetMi?: number
   currentValues: Array<{ cpuRequest: string; cpuLimit: string; memoryRequest: string; memoryLimit: string }>
   defaults: ResourceProfile
 }
@@ -58,6 +63,16 @@ function optionValues(current: string, options: string[]) {
   return current && !options.includes(current) ? [current, ...options] : options
 }
 
+function pendingExpansion(volume?: ComponentVolume) {
+  if (!volume) return false
+  return memoryMi(volume.capacity) < memoryMi(volume.requested) ||
+    volume.conditions?.some(condition => condition.type === 'FileSystemResizePending' && condition.status === 'True')
+}
+
+function expansionTarget(row: ResourceRow) {
+  return row.targetMi ?? (row.volume && pendingExpansion(row.volume) ? memoryMi(row.volume.requested) : undefined)
+}
+
 function hasChanged(row: ResourceRow) {
   return row.currentValues.some(current => (
     row.cpuRequest !== current.cpuRequest
@@ -86,12 +101,22 @@ export function ResourceModal({ sessions, onClose }: Props) {
   useEffect(() => {
     let active = true
     Promise.all(sessions.map(session => api.adminSessionResources(session.id)))
-      .then(responses => {
+      .then(async responses => {
         if (!active) return
         const inventory = responses.some(response => response.resources.some(item => item.component === 'trust-registry'))
           ? [...components, 'trust-registry' as const]
           : components
-        setRows(buildRows(responses, inventory, sessions.length > 1))
+        const next = buildRows(responses, inventory, sessions.length > 1)
+        if (sessions.length === 1) {
+          await Promise.all(next.map(async row => {
+            try {
+              row.volume = await api.adminComponentVolume(sessions[0].id, row.component)
+            } catch (err) {
+              row.volumeError = String(err)
+            }
+          }))
+        }
+        if (active) setRows(next)
       })
       .catch(err => {
         if (active) setError(err instanceof Error ? err.message : 'Failed to load resources')
@@ -108,7 +133,8 @@ export function ResourceModal({ sessions, onClose }: Props) {
 
   async function apply() {
     const changed = rows.filter(hasChanged)
-    if (changed.length === 0) {
+    const expansions = rows.filter(row => expansionTarget(row) !== undefined)
+    if (changed.length === 0 && expansions.length === 0) {
       setError('No resource changes to apply.')
       return
     }
@@ -135,6 +161,19 @@ export function ResourceModal({ sessions, onClose }: Props) {
     setApplying(true)
     setError('')
     try {
+      for (const row of expansions) {
+        try {
+          const volume = await api.adminExpandComponentVolume(sessions[0].id, row.component, expansionTarget(row)!)
+          update(row.component, { volume, targetMi: undefined })
+        } catch (err) {
+          setError(`${labels[row.component]} volume: ${err}`)
+          return
+        }
+      }
+      if (changed.length === 0) {
+        onClose(true)
+        return
+      }
       const response = await api.adminApplySessionResources(
         sessions.map(session => session.id),
         changed.map(row => {
@@ -165,7 +204,7 @@ export function ResourceModal({ sessions, onClose }: Props) {
     <div className="p-overlay">
       <div className="p-dialog" style={{ maxWidth: 760 }}>
         <div className="dialog-header">
-          <h3 className="dialog-title">CPU and memory resources</h3>
+          <h3 className="dialog-title">Workload resources</h3>
           <p className="dialog-desc">
             {sessions.length === 1 ? sessions[0].id : `${sessions.length} selected sessions`}
           </p>
@@ -179,7 +218,7 @@ export function ResourceModal({ sessions, onClose }: Props) {
               <div className="resource-fields">
                 <label>
                   <span className="p-label">CPU request</span>
-                  <Select value={row.cpuRequest || undefined} onValueChange={value => update(row.component, { cpuRequest: value })}>
+                  <Select disabled={applying} value={row.cpuRequest || undefined} onValueChange={value => update(row.component, { cpuRequest: value })}>
                     <SelectTrigger className="resource-select"><SelectValue placeholder={row.defaults.cpu_request} /></SelectTrigger>
                     <SelectContent className="resource-select-content">
                       {optionValues(row.cpuRequest, cpuOptions).map(value => <SelectItem key={value} value={value}>{value}</SelectItem>)}
@@ -188,7 +227,7 @@ export function ResourceModal({ sessions, onClose }: Props) {
                 </label>
                 <label>
                   <span className="p-label">CPU limit</span>
-                  <Select value={row.cpuLimit || undefined} onValueChange={value => update(row.component, { cpuLimit: value })}>
+                  <Select disabled={applying} value={row.cpuLimit || undefined} onValueChange={value => update(row.component, { cpuLimit: value })}>
                     <SelectTrigger className="resource-select"><SelectValue placeholder={row.defaults.cpu_limit} /></SelectTrigger>
                     <SelectContent className="resource-select-content">
                       {optionValues(row.cpuLimit, cpuOptions).map(value => <SelectItem key={value} value={value}>{value}</SelectItem>)}
@@ -198,6 +237,7 @@ export function ResourceModal({ sessions, onClose }: Props) {
                 <label>
                   <span className="p-label">Memory request</span>
                   <Select
+                    disabled={applying}
                     value={row.memoryRequest || undefined}
                     onValueChange={value => update(row.component, { memoryRequest: value })}
                   >
@@ -214,6 +254,7 @@ export function ResourceModal({ sessions, onClose }: Props) {
                 <label>
                   <span className="p-label">Memory limit</span>
                   <Select
+                    disabled={applying}
                     value={row.memoryLimit || undefined}
                     onValueChange={value => update(row.component, { memoryLimit: value })}
                   >
@@ -227,9 +268,38 @@ export function ResourceModal({ sessions, onClose }: Props) {
                     </SelectContent>
                   </Select>
                 </label>
+                {row.volume && (
+                  <label>
+                    <span className="p-label">Storage capacity</span>
+                    <Select
+                      value={row.targetMi ? String(row.targetMi) : 'current'}
+                      disabled={applying || row.volume.options.length === 0}
+                      onValueChange={value => update(row.component, { targetMi: value === 'current' ? undefined : Number(value) })}
+                    >
+                      <SelectTrigger className="resource-select" aria-label={`${labels[row.component]} storage capacity`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="resource-select-content">
+                        <SelectGroup>
+                          <SelectItem value="current">{row.volume.requested}</SelectItem>
+                          {row.volume.options.map(option => (
+                            <SelectItem key={option.mi} value={String(option.mi)}>{option.label}</SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    {pendingExpansion(row.volume) && (
+                      <p className="p-muted text-xs" role="status">
+                        Expanding from {row.volume.capacity} to {row.volume.requested}.
+                        {' '}{applying ? 'Waiting for expansion to finish.' : 'Apply to finish the expansion.'}
+                      </p>
+                    )}
+                  </label>
+                )}
+                {row.volumeError && <p role="alert">Could not load storage capacity: {row.volumeError}</p>}
               </div>
               {sessions.length === 1 && (
-                <button type="button" className="btn btn-outline btn-sm" style={{ marginTop: 12 }} onClick={() => update(row.component, {
+                <button type="button" disabled={applying} className="btn btn-outline btn-sm" style={{ marginTop: 12 }} onClick={() => update(row.component, {
                   cpuRequest: row.defaults.cpu_request,
                   cpuLimit: row.defaults.cpu_limit,
                   memoryRequest: row.defaults.memory_request,
@@ -239,16 +309,13 @@ export function ResourceModal({ sessions, onClose }: Props) {
             </div>
           ))}
           <div className="p-alert alert-warning">
-            <div className="grow">
-              <p className="alert-title">Applying resources restarts each selected workload.</p>
-              <p className="alert-desc">Changes are validated first, then rolled out one at a time and checked for readiness.</p>
-            </div>
+            <p className="alert-title">Applying these changes may briefly interrupt the affected workloads.</p>
           </div>
           {error && <p style={{ whiteSpace: 'pre-wrap', margin: 0, fontSize: 13, color: 'var(--destructive)' }}>{error}</p>}
         </div>
         <div className="dialog-footer">
           <button type="button" className="btn btn-ghost" onClick={() => onClose(false)} disabled={applying}>Cancel</button>
-          <button type="button" className="btn btn-default" onClick={apply} disabled={loading || applying || !rows.some(hasChanged)}>
+          <button type="button" className="btn btn-default" onClick={apply} disabled={loading || applying || !rows.some(row => hasChanged(row) || expansionTarget(row) !== undefined)}>
             {applying ? 'Applying…' : 'Validate and apply'}
           </button>
         </div>

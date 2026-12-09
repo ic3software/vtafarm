@@ -512,6 +512,13 @@ export interface WorkloadResource {
   apply_error?: string
 }
 
+export interface ComponentVolume {
+  requested: string
+  capacity: string
+  conditions?: { type: string; message?: string; status: string }[]
+  options: { label: string; mi: number }[]
+}
+
 export interface AdminSessionResources {
   session_id: string
   mode: SetupMode
@@ -1208,6 +1215,10 @@ export const api = {
     req<{ content: string }>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/config?component=${component}`),
   adminGetSessionTrustRegistry: (id: string) =>
     req<TrustRegistryState>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/trust-registry`),
+  adminComponentVolume: (id: string, component: UpgradeComponent) =>
+    req<ComponentVolume>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/components/${component}/volume`),
+  adminExpandComponentVolume: (id: string, component: UpgradeComponent, sizeMi: number) =>
+    req<ComponentVolume>('PATCH', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/components/${component}/volume`, { size_mi: sizeMi }),
   adminSessionResources: (id: string) =>
     req<AdminSessionResources>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/resources`),
   adminApplySessionResources: (
