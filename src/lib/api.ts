@@ -512,7 +512,7 @@ export interface WorkloadResource {
   apply_error?: string
 }
 
-export interface VTAVolume {
+export interface ComponentVolume {
   requested: string
   capacity: string
   conditions?: { type: string; message?: string; status: string }[]
@@ -1215,10 +1215,10 @@ export const api = {
     req<{ content: string }>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/config?component=${component}`),
   adminGetSessionTrustRegistry: (id: string) =>
     req<TrustRegistryState>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/trust-registry`),
-  adminVTAVolume: (id: string) =>
-    req<VTAVolume>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/vta-volume`),
-  adminExpandVTAVolume: (id: string, sizeMi: number) =>
-    req<VTAVolume>('PATCH', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/vta-volume`, { size_mi: sizeMi }),
+  adminComponentVolume: (id: string, component: UpgradeComponent) =>
+    req<ComponentVolume>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/components/${component}/volume`),
+  adminExpandComponentVolume: (id: string, component: UpgradeComponent, sizeMi: number) =>
+    req<ComponentVolume>('PATCH', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/components/${component}/volume`, { size_mi: sizeMi }),
   adminSessionResources: (id: string) =>
     req<AdminSessionResources>('GET', `/api/v1/admin/setup-sessions/${encodeURIComponent(id)}/resources`),
   adminApplySessionResources: (
