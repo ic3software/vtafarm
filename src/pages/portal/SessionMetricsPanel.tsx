@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, AlertTriangle, Gauge, MemoryStick, Network, RefreshCw } from 'lucide-react'
+import { Activity, AlertTriangle, CircleHelp, Gauge, MemoryStick, Network, RefreshCw } from 'lucide-react'
 import { Area, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from 'recharts'
 import { useSearchParams } from 'react-router-dom'
 
@@ -8,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -56,11 +57,17 @@ const componentLabels: Record<string, string> = {
   'trust-registry': 'Trust Registry',
 }
 
+const storageFields = [
+  { metric: 'persistent_volume_available_bytes', label: 'Storage available', help: 'Space the filesystem reports as free for new writes. A dash means no measurement is available.' },
+  { metric: 'persistent_volume_used_bytes', label: 'Used', help: 'Space occupied on the volume, including your data and database files such as the journal.' },
+  { metric: 'persistent_volume_capacity_bytes', label: 'Requested', help: 'Volume size requested for this component. The filesystem and database also need space, so less is available for your data.' },
+]
+
 const metricLabels: Record<string, string> = {
   cpu_usage_cores: 'Usage', cpu_requested_cores: 'Request', cpu_limit_cores: 'Limit',
   memory_working_set_bytes: 'Working set', memory_requested_bytes: 'Request', memory_limit_bytes: 'Limit',
   network_receive_bytes_per_second: 'Receive', network_transmit_bytes_per_second: 'Transmit',
-  persistent_volume_used_bytes: 'Used', persistent_volume_capacity_bytes: 'Capacity',
+  persistent_volume_used_bytes: 'Used', persistent_volume_capacity_bytes: 'Requested',
 }
 
 const metricColors: Record<string, string> = {
@@ -80,8 +87,8 @@ const referenceMetrics = new Set([
   'persistent_volume_capacity_bytes',
 ])
 
-function formatBytes(value: number): string {
-  if (!Number.isFinite(value)) return '—'
+function formatBytes(value: number | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
   let scaled = Math.abs(value)
   let index = 0
@@ -164,11 +171,13 @@ function mergeLive(current: MetricsResponse, sample: MetricsLiveSample, windowSe
   }
   const cutoff = sample.observed_at - windowSeconds
   for (const item of current.series) item.points = trimLivePoints(item.points, cutoff)
+  const summary = { ...current.summary }
+  for (const { metric } of storageFields) delete summary[metric]
   return {
     ...current,
     end: sample.observed_at,
     series: [...current.series],
-    summary: { ...current.summary, ...latestSummary(sample.series) },
+    summary: { ...summary, ...latestSummary(sample.series) },
     warnings: sample.warnings,
   }
 }
@@ -477,8 +486,6 @@ export function SessionMetricsPanel({ sessionId, admin = false }: { sessionId: s
   const restarts = summary.container_restarts_total ?? 0
   const cpuLimit = summary.cpu_limit_cores ?? 0
   const memoryLimit = summary.memory_limit_bytes ?? 0
-  const storageUsed = summary.persistent_volume_used_bytes ?? 0
-  const storageCapacity = summary.persistent_volume_capacity_bytes ?? 0
   const selectedPodCount = scope === 'component'
     ? meta.pods.filter(item => item.component === component).length
     : meta.pods.length
@@ -561,7 +568,39 @@ export function SessionMetricsPanel({ sessionId, admin = false }: { sessionId: s
           <div data-metrics-grid="summary" className="grid sm:grid-cols-2 lg:grid-cols-5">
             <Card data-metrics-card="summary"><CardHeader><CardDescription>CPU now</CardDescription></CardHeader><CardContent><p>{formatCores(summary.cpu_usage_cores ?? 0)}</p>{cpuLimit > 0 && <span className="mt-1 block text-xs text-muted-foreground">of {formatCores(cpuLimit)} limit</span>}</CardContent></Card>
             <Card data-metrics-card="summary"><CardHeader><CardDescription>Memory now</CardDescription></CardHeader><CardContent><p>{formatBytes(summary.memory_working_set_bytes ?? 0)}</p>{memoryLimit > 0 && <span className="mt-1 block text-xs text-muted-foreground">of {formatBytes(memoryLimit)} limit</span>}</CardContent></Card>
-            <Card data-metrics-card="summary"><CardHeader><CardDescription>Storage used</CardDescription></CardHeader><CardContent><p>{formatBytes(storageUsed)}</p><span className="mt-1 block text-xs text-muted-foreground">of {formatBytes(storageCapacity)} total</span></CardContent></Card>
+            <Card data-metrics-card="summary">
+              <CardHeader>
+                <CardDescription className="flex items-center gap-1">
+                  Storage available
+                  <Dialog>
+                    <DialogTrigger asChild>
+                      <Button variant="ghost" size="icon-xs" aria-label="About storage available"><CircleHelp data-icon /></Button>
+                    </DialogTrigger>
+                    <DialogContent>
+                      <DialogHeader>
+                        <DialogTitle>About storage</DialogTitle>
+                        <DialogDescription>Your data and the database share this volume.</DialogDescription>
+                      </DialogHeader>
+                      <dl className="grid gap-3 text-sm">
+                        {storageFields.map(({ metric, label, help }) => (
+                          <div key={metric}><dt className="font-medium">{label}</dt><dd className="text-muted-foreground">{help}</dd></div>
+                        ))}
+                      </dl>
+                    </DialogContent>
+                  </Dialog>
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <p>{formatBytes(summary.persistent_volume_available_bytes)}</p>
+                <dl className="mt-1 grid gap-1 text-xs text-muted-foreground">
+                  {storageFields.slice(1).map(({ metric, label }) => (
+                    <div key={metric} className="flex flex-wrap justify-between gap-x-2">
+                      <dt>{label}</dt><dd>{formatBytes(summary[metric])}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </CardContent>
+            </Card>
             <Card data-metrics-card="summary"><CardHeader><CardDescription>Ready pods</CardDescription></CardHeader><CardContent><p>{Math.round(ready)} / {readyPodCount}</p></CardContent></Card>
             <Card data-metrics-card="summary"><CardHeader><CardDescription>Container restarts</CardDescription></CardHeader><CardContent><p>{Math.round(restarts)}</p></CardContent></Card>
           </div>
