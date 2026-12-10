@@ -57,11 +57,12 @@ const componentLabels: Record<string, string> = {
   'trust-registry': 'Trust Registry',
 }
 
-const storageFields = [
-  { metric: 'persistent_volume_available_bytes', label: 'Storage available', help: 'Space the filesystem reports as free for new writes. A dash means no measurement is available.' },
-  { metric: 'persistent_volume_used_bytes', label: 'Used', help: 'Space occupied on the volume, including your data and database files such as the journal.' },
-  { metric: 'persistent_volume_capacity_bytes', label: 'Requested', help: 'Volume size requested for this component. The filesystem and database also need space, so less is available for your data.' },
-]
+const defaultJournalThreshold: Record<string, string> = {
+  vta: '64 MiB',
+  mediator: '64 MiB',
+  dids: '64 MiB per store',
+  vtc: '128 MiB',
+}
 
 const metricLabels: Record<string, string> = {
   cpu_usage_cores: 'Usage', cpu_requested_cores: 'Request', cpu_limit_cores: 'Limit',
@@ -172,7 +173,9 @@ function mergeLive(current: MetricsResponse, sample: MetricsLiveSample, windowSe
   const cutoff = sample.observed_at - windowSeconds
   for (const item of current.series) item.points = trimLivePoints(item.points, cutoff)
   const summary = { ...current.summary }
-  for (const { metric } of storageFields) delete summary[metric]
+  delete summary.persistent_volume_available_bytes
+  delete summary.persistent_volume_used_bytes
+  delete summary.persistent_volume_capacity_bytes
   return {
     ...current,
     end: sample.observed_at,
@@ -482,6 +485,11 @@ export function SessionMetricsPanel({ sessionId, admin = false }: { sessionId: s
   if (!meta) return <Alert variant="destructive"><AlertTriangle /><AlertTitle>Metrics unavailable</AlertTitle><AlertDescription>{displayMetricsError(error)}</AlertDescription></Alert>
 
   const summary = currentResponse?.summary ?? {}
+  const requested = summary.persistent_volume_capacity_bytes
+  const used = summary.persistent_volume_used_bytes
+  const available = summary.persistent_volume_available_bytes
+  const usableCapacity = used + available
+  const journalThreshold = defaultJournalThreshold[target.component ?? '']
   const ready = summary.pod_ready ?? 0
   const restarts = summary.container_restarts_total ?? 0
   const cpuLimit = summary.cpu_limit_cores ?? 0
@@ -571,34 +579,56 @@ export function SessionMetricsPanel({ sessionId, admin = false }: { sessionId: s
             <Card data-metrics-card="summary">
               <CardHeader>
                 <CardDescription className="flex items-center gap-1">
-                  Storage available
+                  Storage used
                   <Dialog>
                     <DialogTrigger asChild>
-                      <Button variant="ghost" size="icon-xs" aria-label="About storage available"><CircleHelp data-icon /></Button>
+                      <Button variant="ghost" size="icon-xs" aria-label="About storage usage"><CircleHelp data-icon /></Button>
                     </DialogTrigger>
-                    <DialogContent>
+                    <DialogContent className="sm:max-w-md">
                       <DialogHeader>
-                        <DialogTitle>About storage</DialogTitle>
-                        <DialogDescription>Your data and the database share this volume.</DialogDescription>
+                        <DialogTitle>Storage breakdown</DialogTitle>
+                        <DialogDescription>Usable capacity is the space your files use plus the space left to write.</DialogDescription>
                       </DialogHeader>
-                      <dl className="grid gap-3 text-sm">
-                        {storageFields.map(({ metric, label, help }) => (
-                          <div key={metric}><dt className="font-medium">{label}</dt><dd className="text-muted-foreground">{help}</dd></div>
+                      <dl className="grid gap-2 text-sm">
+                        {[
+                          { label: 'Requested volume size', value: requested },
+                          { label: 'Usable capacity', value: usableCapacity },
+                          { label: 'Used by files', value: used },
+                          { label: 'Available for new writes', value: available },
+                        ].map(({ label, value }) => (
+                          <div key={label} className="flex justify-between gap-3">
+                            <dt>{label}</dt><dd className="shrink-0 font-medium tabular-nums">{formatBytes(value)}</dd>
+                          </div>
                         ))}
                       </dl>
+                      {(!Number.isFinite(requested) || !Number.isFinite(usableCapacity)) && (
+                        <p className="text-sm text-muted-foreground">A dash means no reading is available.</p>
+                      )}
+                      <section className="grid gap-1 text-sm">
+                        <h3 className="font-medium">Why is usable capacity smaller?</h3>
+                        <p>The filesystem needs space to track files and recover after a crash. It also keeps some space in reserve. After a resize request, the extra space may take time to appear.</p>
+                        {requested === 200 * 1024 ** 2 && target.component === 'vta' && (
+                          <details className="text-muted-foreground">
+                            <summary className="cursor-pointer">Example from a 200 MiB VTA volume</summary>
+                            <p className="mt-1">On this volume, ext4 used 16 MiB for its recovery journal, 12.5 MiB for file indexes and 0.22 MiB for other metadata. It kept another 4 MiB in reserve.</p>
+                          </details>
+                        )}
+                      </section>
+                      <section className="grid gap-1 text-sm">
+                        <h3 className="font-medium">Database journal</h3>
+                        <p>“Used by files” includes the space the journal currently uses.</p>
+                        {journalThreshold && <p>The default threshold is <strong>{journalThreshold}</strong>. When the journal reaches it, the database saves pending changes to data files so it can free old entries.</p>}
+                        <p>Large imports need room for both the journal and the data files.</p>
+                      </section>
                     </DialogContent>
                   </Dialog>
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <p>{formatBytes(summary.persistent_volume_available_bytes)}</p>
-                <dl className="mt-1 grid gap-1 text-xs text-muted-foreground">
-                  {storageFields.slice(1).map(({ metric, label }) => (
-                    <div key={metric} className="flex flex-wrap justify-between gap-x-2">
-                      <dt>{label}</dt><dd>{formatBytes(summary[metric])}</dd>
-                    </div>
-                  ))}
-                </dl>
+                <p>{formatBytes(used)}</p>
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  {Number.isFinite(available) ? `${formatBytes(available)} available` : 'Available space not reported'}
+                </span>
               </CardContent>
             </Card>
             <Card data-metrics-card="summary"><CardHeader><CardDescription>Ready pods</CardDescription></CardHeader><CardContent><p>{Math.round(ready)} / {readyPodCount}</p></CardContent></Card>
