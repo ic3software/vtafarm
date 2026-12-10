@@ -237,6 +237,7 @@ export interface Incident {
   title: string
   message: string
   usage_percent?: number
+  storage?: { requested_bytes?: number; used_bytes: number; available_bytes: number }
   started_at: string
   resolved_at?: string
   last_seen_at: string

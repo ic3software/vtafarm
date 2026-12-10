@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, CircleHelp, Gauge, MemoryStick, Network, Refre
 import { Area, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from 'recharts'
 import { useSearchParams } from 'react-router-dom'
 
+import { formatBytes } from '@/lib/resourceStorage'
 import { api, type MetricsLiveSample, type MetricsMeta, type MetricsRange, type MetricsResponse, type MetricsScope, type MetricsSeries, type MetricsTarget } from '@/lib/api'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -87,15 +88,6 @@ const referenceMetrics = new Set([
   'memory_limit_bytes',
   'persistent_volume_capacity_bytes',
 ])
-
-function formatBytes(value: number | undefined): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
-  let scaled = Math.abs(value)
-  let index = 0
-  while (scaled >= 1024 && index < units.length - 1) { scaled /= 1024; index += 1 }
-  return `${value < 0 ? '-' : ''}${scaled.toFixed(index > 1 ? 1 : 0)} ${units[index]}`
-}
 
 function formatAxisBytes(value: number): string {
   if (!Number.isFinite(value)) return '—'
@@ -616,6 +608,7 @@ export function SessionMetricsPanel({ sessionId, admin = false }: { sessionId: s
                       </section>
                       <section className="grid gap-1 text-sm">
                         <h3 className="font-medium">Database journal</h3>
+                        <p>A journal is a record of recent changes that helps the database recover after an unexpected shutdown.</p>
                         <p>“Used by files” includes the space the journal currently uses.</p>
                         {journalThreshold && <p>The default threshold is <strong>{journalThreshold}</strong>. When the journal reaches it, the database saves pending changes to data files so it can free old entries.</p>}
                         <p>Large imports need room for both the journal and the data files.</p>

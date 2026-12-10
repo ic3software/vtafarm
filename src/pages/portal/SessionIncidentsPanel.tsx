@@ -12,6 +12,7 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empt
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
+import { formatBytes } from '@/lib/resourceStorage'
 
 const PAGE_SIZE = 10
 
@@ -390,8 +391,19 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
                             {summary}
                           </Button>
                         ) : summary}
+                        {incident.storage && <p className="mt-1 max-w-64 text-xs text-muted-foreground">{incident.message}</p>}
                       </td>
-                      <td className="font-semibold tabular-nums">{incident.usage_percent !== undefined ? `${incident.usage_percent.toFixed(1)}%` : '—'}</td>
+                      <td className="tabular-nums">
+                        <strong>{incident.usage_percent !== undefined ? `${incident.usage_percent.toFixed(1)}%` : '—'}</strong>
+                        {incident.storage && (
+                          <dl aria-label="Storage at the time of the alert" className="mt-1 grid grid-cols-[auto_auto] gap-x-3 whitespace-nowrap text-xs">
+                            <dt>Requested</dt><dd className="text-right">{formatBytes(incident.storage.requested_bytes)}</dd>
+                            <dt>Usable</dt><dd className="text-right">{formatBytes(incident.storage.used_bytes + incident.storage.available_bytes)}</dd>
+                            <dt>Used</dt><dd className="text-right">{formatBytes(incident.storage.used_bytes)}</dd>
+                            <dt>Remaining</dt><dd className="text-right">{formatBytes(incident.storage.available_bytes)}</dd>
+                          </dl>
+                        )}
+                      </td>
                       <td className="whitespace-nowrap">{formatDate(incident.started_at)}</td>
                       <td className="whitespace-nowrap">{incident.resolved_at ? formatDate(incident.resolved_at) : '—'}</td>
                       <td className="whitespace-nowrap font-medium">{incidentDuration(incident)}</td>
