@@ -1,5 +1,22 @@
 # Changelog
 
+## [v0.24.1] - 2026-12-10
+
+### Added
+
+- Session owners can resume a paused upgrade or cancel their own upgrade
+  batch from the portal. Tasks already in progress finish after cancellation.
+- Storage incidents show the requested volume size, usable capacity, used
+  space, and remaining space when readings from the alert are available.
+
+### Fixed
+
+- Session metrics show space available for new writes and distinguish usable
+  filesystem capacity from the requested volume size. Missing live readings
+  no longer leave stale storage values in the summary.
+
+Requires vtafarm-api 0.24.1.
+
 ## [v0.24.0] - 2026-12-10
 
 ### Added
