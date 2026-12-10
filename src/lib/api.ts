@@ -1543,6 +1543,8 @@ export const api = {
   createSessionUpgrade: (id: string, components: Array<{ component: UpgradeComponent; image: string }>) =>
     req<SessionUpgrade>('POST', `/api/v1/setup/${id}/upgrade`, { components }),
   getSessionUpgrade: (id: string) => req<SessionUpgrade | null>('GET', `/api/v1/setup/${id}/upgrade`),
+  changeSessionUpgrade: (id: string, batchId: number, action: 'cancel' | 'resume') =>
+    req<{ id: number; status: UpgradeBatchStatus }>('POST', `/api/v1/setup/${id}/upgrade/${batchId}/${action}`),
   reissueDidsEnroll: (id: string) =>
     req<{ dids_admin_enroll_url: string; dids_admin_enroll_claim_code: string; dids_admin_did: string }>('POST', `/api/v1/setup/${id}/dids/reissue-enroll`),
   ackDidsEnroll: (id: string) =>

@@ -196,20 +196,28 @@ export function SessionVersionsCard({ session, onUpgraded, admin = false }: Sess
       .finally(() => setBusy(false))
   }
 
-  function actOnBatch(action: (id: number) => Promise<unknown>) {
-    if (!admin || !upgrade || upgrade.sharedBatch) return
+  async function actOnBatch(action: 'cancel' | 'resume') {
+    if (!upgrade || upgrade.sharedBatch || maintenanceBlocked) return
     setBusy(true)
     setError('')
-    action(upgrade.id)
-      .then(() => api.getUpgrade(upgrade.id))
-      .then(batch => {
-        const next = sessionUpgradeFromBatch(batch, session.id)
-        setUpgrade(next)
-        setShowResult(true)
-        if (!activeUpgrade(next)) onUpgraded()
-      })
-      .catch(err => setError(upgradeErrorMessage(err)))
-      .finally(() => setBusy(false))
+    try {
+      let next: DisplayUpgrade | null
+      if (admin) {
+        const change = action === 'resume' ? api.resumeUpgrade : api.cancelUpgrade
+        await change(upgrade.id)
+        next = sessionUpgradeFromBatch(await api.getUpgrade(upgrade.id), session.id)
+      } else {
+        await api.changeSessionUpgrade(session.id, upgrade.id, action)
+        next = await api.getSessionUpgrade(session.id)
+      }
+      setUpgrade(next)
+      setShowResult(true)
+      if (!activeUpgrade(next)) onUpgraded()
+    } catch (err) {
+      setError(upgradeErrorMessage(err))
+    } finally {
+      setBusy(false)
+    }
   }
 
   function dismissResult() {
@@ -260,21 +268,24 @@ export function SessionVersionsCard({ session, onUpgraded, admin = false }: Sess
               </p>
             ))}
             {upgrade.status === 'completed' && (
-              <p style={{ margin: 0, fontSize: 12, color: 'var(--success)' }}>All components updated.</p>
+              <p style={{ margin: 0, fontSize: 12, color: 'var(--success)' }}>{failedTasks.length ? 'Batch finished. Review the component results above.' : 'All components updated.'}</p>
+            )}
+            {upgrade.status === 'cancelled' && (
+              <p className="text-xs" role="status">Batch cancelled. Any tasks already in progress finish normally.</p>
             )}
             {paused && (
               <p className="text-xs" style={{ margin: 0 }}>
                 Upgrade paused after a failure. Review the error above, then resume the remaining tasks or cancel the batch.
               </p>
             )}
-            {admin && !upgrade.sharedBatch && (upgrade.status === 'running' || paused) && (
+            {!upgrade.sharedBatch && (upgrade.status === 'running' || paused) && (
               <div className="p-row gap-8 wrap-flex">
                 {paused && !hasActiveTask && (
-                  <button className="btn btn-default btn-sm" disabled={busy} onClick={() => actOnBatch(api.resumeUpgrade)}>
+                  <button className="btn btn-default btn-sm" disabled={busy || maintenanceBlocked} onClick={() => actOnBatch('resume')}>
                     {busy ? 'Working…' : 'Resume'}
                   </button>
                 )}
-                <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => actOnBatch(api.cancelUpgrade)}>
+                <button className="btn btn-outline btn-sm" disabled={busy || maintenanceBlocked} onClick={() => actOnBatch('cancel')}>
                   {busy ? 'Working…' : 'Cancel batch'}
                 </button>
               </div>
