@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.24.0] - 2026-12-10
+
+### Added
+
+- When editing resources for a single session, administrators can see each
+  component's seven-day CPU and memory usage (95th percentile and peak),
+  check its storage usage, and expand its persistent volume.
+- Before applying a lower memory limit, administrators can review components
+  whose seven-day peak exceeds the proposed limit or whose history is
+  unavailable. Each flagged component keeps its current limit by default.
+
+Requires vtafarm-api 0.24.0.
+
 ## [v0.23.3] - 2026-12-05
 
 ### Added
