@@ -16,7 +16,7 @@ export function SessionLogConsole({ sessionId, status, admin, registryPhase, reg
   const consoleBodyRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (['dns_provisioned', 'awaiting_did_publication', 'vta_setup_complete', 'dns_provision', 'awaiting_admin_did'].includes(status)) return
+    if (['setup_pending', 'dns_provisioned', 'awaiting_did_publication', 'vta_setup_complete', 'dns_provision', 'awaiting_admin_did'].includes(status)) return
     const base = admin ? '/api/v1/admin/setup-sessions' : '/api/v1/setup'
     const query = source ? `?source=${source}` : ''
     const stream = new EventSource(`${API_BASE}${base}/${encodeURIComponent(sessionId)}/logs${query}`, { withCredentials: true })
