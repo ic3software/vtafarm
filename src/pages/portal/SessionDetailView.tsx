@@ -236,14 +236,18 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
       <div className="card-header"><h3 className="card-title">Configuration</h3></div>
       <div className="card-content p-col gap-12" style={{ paddingTop: 14 }}>
         <div className="p-row between"><span className="p-muted text-sm">Mode</span><span className="p-badge badge-secondary">{modeLabel(session.mode)}</span></div>
-        <hr className="p-sep"/>
-        <div className="p-row between center">
-          <span className="p-muted text-sm">Domain</span>
-          <div className="p-row gap-8 center">
-            {session.domain && <span className="p-mono text-xs">{session.domain}</span>}
-            {domainTypeBadge(session.domain_type)}
-          </div>
-        </div>
+        {session.domain && (
+          <>
+            <hr className="p-sep"/>
+            <div className="p-row between center">
+              <span className="p-muted text-sm">Domain</span>
+              <div className="p-row gap-8 center">
+                <span className="p-mono text-xs">{session.domain}</span>
+                {domainTypeBadge(session.domain_type)}
+              </div>
+            </div>
+          </>
+        )}
         {!admin && session.domain_type === 'custom' && (
           <div className="field-hint" style={{ marginTop: -4 }}>
             Your own domain —{' '}
@@ -266,6 +270,7 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
     </div>
   )
 
+  const hasManagedDNS = session.domain_type !== 'custom' && (isFullStack || !!session.url)
   const dangerZone = (
     <div className="p-card" style={{ borderColor: 'color-mix(in srgb, var(--destructive) 30%, transparent)' }}>
       <div className="card-header">
@@ -277,9 +282,9 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
           <span className="text-sm fw-600">Delete Agent</span>
           <span className="p-muted text-xs" style={{ margin: '4px 0 14px' }}>
             <strong>Permanently</strong>
-            {session.domain_type === 'custom'
-              ? ' removes the agent and all session data. Your own DNS records are left untouched.'
-              : ' removes the agent, DNS record, and all session data.'}
+            {' '}removes the agent and all session data.
+            {hasManagedDNS && ' Its DNS records will also be deleted.'}
+            {session.domain_type === 'custom' && ' Your own DNS records are left untouched.'}
           </span>
           <div>
             <button className="btn btn-destructive btn-sm" onClick={() => setShowDeleteConfirm(true)} disabled={maintenanceBlocked} title={maintenanceBlocked ? 'Maintenance mode is active' : undefined}>
@@ -511,9 +516,8 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
             <div className="dialog-header">
               <h3 className="dialog-title">Delete this agent?</h3>
               <p className="dialog-desc">
-                {session.domain_type === 'custom'
-                  ? <>This permanently destroys <span className="p-mono">{name}</span> and its session data. This cannot be undone.</>
-                  : <>This permanently destroys <span className="p-mono">{name}</span>, its DNS record, and its session data. This cannot be undone.</>}
+                This permanently destroys <span className="p-mono">{name}</span> and its session data.
+                {hasManagedDNS && ' Its DNS records will also be deleted.'} This cannot be undone.
                 {isFullStack && <> Agents using this stack's mediator or DID hosting will stop working.</>}
                 {session.connection_source === 'external' && <> Remove its DID log and any ACL entry from your external hosting service yourself.</>}
               </p>

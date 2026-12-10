@@ -434,7 +434,7 @@ export function CreateVTAView() {
   // the hint then renders without a hostname rather than with a guessed one.
   const fixedLabels = selectedDomain !== null
   const hostOpts = { fixedLabels, domain: selectedDomain?.domain }
-  const vtaHost = domainInfo && componentHost(domainInfo, 'vta', { ...hostOpts, name: vtaName || '<name>' })
+  const vtaHost = mode === 'full_stack' && domainInfo && componentHost(domainInfo, 'vta', { ...hostOpts, name: vtaName || '<name>' })
   const vtcHost = domainInfo && componentHost(domainInfo, 'vtc', { ...hostOpts, name: vtcName || '<name>' })
   const didsHost = domainInfo && componentHost(domainInfo, 'dids', hostOpts)
 
@@ -666,7 +666,7 @@ export function CreateVTAView() {
                     onChange={e => setVtaName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} />
                 </div>
                 <div className="field-hint">
-                  Must be unique.{vtaHost && <> Your agent will live at{' '}
+                  Must be unique.{mode === 'vta_only' && ' Connect to your agent by DID through its mediator.'}{vtaHost && <> Your agent will live at{' '}
                   <span className="p-mono">{vtaHost}</span>.</>}
                 </div>
               </div>
@@ -879,10 +879,9 @@ export function CreateVTAView() {
                   <span className="p-label" style={{ marginBottom: 0 }}>
                     Session #{sessionId} · <span className="p-mono">{vtaName}</span>
                   </span>
-                  {liveSession?.url
-                    ? <span className="p-mono text-xs p-muted session-status-url">{liveSession.url}</span>
-                    : <span className="text-xs p-muted">Waiting for DNS provisioning…</span>
-                  }
+                  {liveSession?.vta_did && (
+                    <span className="p-mono text-xs p-muted session-status-url">{liveSession.vta_did}</span>
+                  )}
                 </div>
                 <div className="p-row gap-8 center session-status-actions">
                   {liveSession && statusBadge(liveSession.status)}
@@ -969,7 +968,7 @@ export function CreateVTAView() {
                     <div className="ln"><span className="p-muted text-xs">
                       {liveSession?.status === 'vta_setup_running'
                         ? 'VTA setup running — waiting for output…'
-                        : 'DNS provisioned — waiting for VTA setup to start…'}
+                        : 'Waiting for VTA setup to start…'}
                       <span className="caret"/>
                     </span></div>
                   </div>
