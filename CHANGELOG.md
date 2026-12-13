@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.25.0] - 2026-12-13
+
+### Changed
+
+- VTA-only setup shows when the agent is queued and displays its DID once
+  available. Connect to the agent by DID through its mediator.
+- Session details hide empty domains, and deletion prompts mention DNS
+  removal only when the Farm manages the records.
+- Load test results show a health link only for agents with a hostname.
+
+Requires vtafarm-api 0.25.0.
+
 ## [v0.24.2] - 2026-12-13
 
 ### Fixed
