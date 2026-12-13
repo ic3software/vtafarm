@@ -153,7 +153,7 @@ export function LoadTestingDetailView() {
                             : result.online ? <span className="p-badge badge-success">online</span>
                               : <span className="p-badge badge-destructive">offline</span>}
                         </td>
-                        <td><a className="p-mono" style={{ fontSize: 12 }} href={`https://${session.fqdn}/health`} target="_blank" rel="noreferrer">{session.fqdn}</a></td>
+                        <td>{session.fqdn ? <a className="p-mono" style={{ fontSize: 12 }} href={`https://${session.fqdn}/health`} target="_blank" rel="noreferrer">{session.fqdn}</a> : '—'}</td>
                         <td className="load-test-error" title={session.error_msg}>{session.error_msg || '—'}</td>
                       </tr>
                     )

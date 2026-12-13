@@ -3,6 +3,7 @@ import { api, type DomainInfo, type DomainType, type SetupMode, type SetupSessio
 
 const STATUS_META: Record<SetupStatus, { cls: string; label: string }> = {
   // vta_only
+  setup_pending:      { cls: 'badge-secondary',   label: 'setup queued' },
   dns_provisioned:    { cls: 'badge-secondary',   label: 'DNS provisioned' },
   vta_setup_running:  { cls: 'badge-warning',     label: 'setup running' },
   awaiting_did_publication: { cls: 'badge-warning', label: 'publish DID log' },
@@ -48,7 +49,7 @@ const STATUS_META: Record<SetupStatus, { cls: string; label: string }> = {
   failed: { cls: 'badge-destructive', label: 'failed' },
 }
 
-const NON_PULSING = new Set<SetupStatus>(['dns_provisioned', 'dns_provision', 'awaiting_did_publication'])
+const NON_PULSING = new Set<SetupStatus>(['setup_pending', 'dns_provisioned', 'dns_provision', 'awaiting_did_publication'])
 
 export function statusBadge(status: SetupSession['status']) {
   const { cls, label } = STATUS_META[status] ?? { cls: 'badge-secondary', label: status }
@@ -115,7 +116,7 @@ export interface Phase {
 
 export const VTA_ONLY_PHASES: Phase[] = [
   { key: 'create', label: 'Create session', statuses: [] },
-  { key: 'dns_env', label: 'DNS & environment', statuses: ['dns_provisioned'] },
+  { key: 'environment', label: 'Prepare environment', statuses: ['setup_pending', 'dns_provisioned'] },
   { key: 'vta_setup', label: 'Agent setup', statuses: ['vta_setup_running'] },
   { key: 'admin_did', label: 'Admin DID', statuses: ['vta_setup_complete'] },
   { key: 'deploy_vta', label: 'Deploy agent', statuses: ['provisioning', 'deploy_vta'] },

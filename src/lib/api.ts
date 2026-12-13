@@ -40,7 +40,7 @@ export interface MobileConnectionState {
 
 export type SetupStatus =
   // vta_only
-  | 'dns_provisioned' | 'vta_setup_running' | 'awaiting_did_publication' | 'vta_setup_complete' | 'provisioning' | 'running'
+  | 'setup_pending' | 'dns_provisioned' | 'vta_setup_running' | 'awaiting_did_publication' | 'vta_setup_complete' | 'provisioning' | 'running'
   // pooled vta_only inventory
   | 'pool_creating' | 'pool_publishing' | 'pool_prepared' | 'pool_waiting' | 'deleting'
   // full_stack
