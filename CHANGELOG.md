@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.24.2] - 2026-12-13
+
+### Fixed
+
+- Keyring download links and QR codes in Get Started and the portal now
+  point to Tessero's TestFlight and Google Play listings.
+
+Requires vtafarm-api 0.24.1.
+
 ## [v0.24.1] - 2026-12-10
 
 ### Added
