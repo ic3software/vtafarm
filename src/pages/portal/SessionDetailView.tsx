@@ -6,6 +6,7 @@ import { statusBadge, fullStackPhases, phaseIndex, domainTypeBadge, vtaOnlyPhase
 import { PhaseStepper } from './PhaseStepper'
 import { DidsEnrollAlert, DidsEnrollConfigRow, VtcInstallAlert, VtcInstallConfigRow, CollectedDidsCard, EndpointConfigRows, AdminKeysCard, ConfigLinkRow, ConnectedToCard, TrustRegistryStatusCard } from './FullStackOutputs'
 import { useDidsEnroll, useVtcInstall } from './fullStackHooks'
+import { PublicRESTCard } from './PublicRESTCard'
 import { SessionServicesCard } from './SessionServicesCard'
 import { SessionVersionsCard } from './SessionVersionsCard'
 import { SessionLogConsole } from './SessionLogConsole'
@@ -104,20 +105,31 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
     return () => { active = false }
   }, [getSession, sessionId, loadAttempt])
 
-  // Poll every 3 s only while setup can still change without user input.
+  const changingREST = session?.public_rest?.state === 'enabling' || session?.public_rest?.state === 'disabling'
+  const refreshList = portal?.loadSessions
+  const pollingSetup = !!session && !['running', 'complete', 'failed'].includes(session.status)
   useEffect(() => {
-    if (!session || ['running', 'complete', 'failed'].includes(session.status)) return
-    const iv = setInterval(() => {
-      getSession(sessionId).then(s => {
-        setSession(s)
-        if (['running', 'complete', 'failed'].includes(s.status)) clearInterval(iv)
-      }).catch(() => {})
-    }, 3000)
-    return () => clearInterval(iv)
-    // Keyed on the status, not the object: this effect's own poll replaces
-    // `session` every tick, so depending on it would rebuild the interval.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [getSession, sessionId, session?.status])
+    if (!changingREST && !pollingSetup) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      try {
+        const next = await getSession(sessionId)
+        if (!active) return
+        setSession(next)
+        if (changingREST && next.public_rest?.state !== 'enabling' && next.public_rest?.state !== 'disabling') {
+          refreshList?.()
+          reconnectLogs('vta')
+          return
+        }
+      } catch {
+        // Keep polling through temporary connectivity failures.
+      }
+      if (active) timer = setTimeout(poll, 3000)
+    }
+    timer = setTimeout(poll, 3000)
+    return () => { active = false; clearTimeout(timer) }
+  }, [changingREST, pollingSetup, getSession, refreshList, sessionId])
 
   useEffect(() => {
     if (session?.status !== 'running') return
@@ -287,7 +299,7 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
             {session.domain_type === 'custom' && ' Your own DNS records are left untouched.'}
           </span>
           <div>
-            <button className="btn btn-destructive btn-sm" onClick={() => setShowDeleteConfirm(true)} disabled={maintenanceBlocked} title={maintenanceBlocked ? 'Maintenance mode is active' : undefined}>
+            <button className="btn btn-destructive btn-sm" onClick={() => setShowDeleteConfirm(true)} disabled={maintenanceBlocked || changingREST} title={maintenanceBlocked ? 'Maintenance mode is active' : undefined}>
               Delete Agent
             </button>
           </div>
@@ -471,6 +483,15 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
         <div className="session-settings-column">
           {session.status === 'running' && (
             <>
+              {!admin && portal?.fullstackAccess && !isFullStack && session.public_rest && (
+                <PublicRESTCard sessionId={sessionId} access={session.public_rest} url={session.url}
+                  onUpdate={access => {
+                    setSession(current => current && { ...current, public_rest: access, url: undefined })
+                    if (access.state === 'enabled' || access.state === 'disabled') setLoadAttempt(n => n + 1)
+                  }}
+                  onRefresh={() => { setLoadAttempt(n => n + 1); refreshList?.() }}
+                />
+              )}
               <SessionServicesCard admin={admin} session={session} onRestarted={reconnectLogs} />
               <SessionVersionsCard admin={admin}
                 session={session}
@@ -546,7 +567,7 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
             </div>
             <div className="dialog-footer">
               <button className="btn btn-ghost" onClick={() => setShowDeleteConfirm(false)}>Cancel</button>
-              <button className="btn btn-destructive" onClick={handleDelete} disabled={maintenanceBlocked || deleting || deleteInput !== name}>
+              <button className="btn btn-destructive" onClick={handleDelete} disabled={maintenanceBlocked || changingREST || deleting || deleteInput !== name}>
                 {deleting ? 'Deleting…' : 'Delete Agent'}
               </button>
             </div>

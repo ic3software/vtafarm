@@ -119,7 +119,13 @@ export interface TrustRegistryState {
   error: string
 }
 
+export interface PublicRESTAccess {
+  state: 'disabled' | 'enabling' | 'enabled' | 'disabling' | 'enable_failed' | 'disable_failed'
+  enable_after?: string
+}
+
 export interface SetupSession {
+  public_rest?: PublicRESTAccess
   id: string
   status: SetupStatus
   /** Configured source; individual retained-log requests can still fall back to Kubernetes. */
@@ -1498,6 +1504,8 @@ export const api = {
   enableTrustRegistry: (id: string, image: string) => req<TrustRegistryState>('POST', `/api/v1/setup/${encodeURIComponent(id)}/trust-registry`, { image }),
   adminGetTrustRegistry: () => req<TrustRegistryState>('GET', '/api/v1/admin/platform-stack/trust-registry'),
   adminEnableTrustRegistry: (image: string) => req<TrustRegistryState>('POST', '/api/v1/admin/platform-stack/trust-registry', { image }),
+  setPublicREST: (id: string, enabled: boolean) =>
+    req<PublicRESTAccess>('PUT', `/api/v1/setup/${encodeURIComponent(id)}/public-rest`, { enabled }),
   getSession: (id: string) => req<SetupSession>('GET', `/api/v1/setup/${id}`),
   restartSessionService: (id: string, component: UpgradeComponent, admin = false) =>
     req<void>('POST', `${admin ? '/api/v1/admin/setup-sessions' : '/api/v1/setup'}/${encodeURIComponent(id)}/components/${component}/restart`),
