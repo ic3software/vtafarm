@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { SessionActionDialog } from './SessionActionDialog'
 import { useMaintenance } from '@/contexts/maintenance'
 import { api, type PublicRESTAccess } from '@/lib/api'
 
@@ -54,31 +53,22 @@ export function PublicRESTCard({ sessionId, access, url, onUpdate, onRefresh }: 
   function action(enable: boolean) {
     const verb = enable ? 'Enable' : 'Disable'
     const retry = enable ? state === 'enable_failed' : state === 'disable_failed'
-    const label = retry ? (enable ? 'Retry enabling' : 'Retry disabling') : `${verb} public REST access`
+    const label = retry ? (enable ? 'Retry enabling' : 'Retry disabling') : verb
     const disabled = saving || !!maintenance?.enabled || (enable && coolingDown)
     return (
-      <Dialog>
-        <DialogTrigger asChild>
-          <Button variant={enable ? 'default' : 'outline'} size="sm" disabled={disabled}>
-            {label}
-          </Button>
-        </DialogTrigger>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{verb} public REST access for {sessionId}?</DialogTitle>
-            <DialogDescription>
-              {enable
-                ? 'The Farm will publish a public HTTPS endpoint in the DID document. The URL will remain in its signed history even after you disable access.'
-                : 'REST-only clients will lose access. Check that your wallet can use TSP or DIDComm first. You can enable access again after ten minutes.'}
-              {' '}Your VTA will restart briefly. DNS and wallet caches may take several minutes to update.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
-            <DialogClose asChild><Button disabled={disabled} onClick={() => void change(enable)}>{verb} access</Button></DialogClose>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <SessionActionDialog
+        label={label}
+        ariaLabel={`${label} public REST access`}
+        title={`${verb} public REST access?`}
+        confirmLabel={`${verb} access`}
+        disabled={disabled}
+        onConfirm={() => void change(enable)}
+      >
+        <span className="p-mono break-all">{sessionId}</span> will restart briefly.{' '}
+        {enable
+          ? 'The public URL stays in the DID history even after you disable access.'
+          : 'REST-only clients will lose access. You can re-enable it in 10 minutes.'}
+      </SessionActionDialog>
     )
   }
 
@@ -89,19 +79,19 @@ export function PublicRESTCard({ sessionId, access, url, onUpdate, onRefresh }: 
           <h3 className="card-title">Public REST Access</h3>
           <span role="status" className={`p-badge ${failed ? 'badge-destructive' : busy ? 'badge-warning' : state === 'enabled' ? 'badge-success' : 'badge-secondary'}`}>{labels[state]}</span>
         </div>
+        <p className="card-desc">Allow external clients to reach this VTA over HTTPS. TSP and DIDComm use the mediator in either mode.</p>
       </div>
-      <div className="card-content p-col gap-12 text-sm" style={{ paddingTop: 14 }}>
-        <p className="p-muted">Allow external clients to reach this VTA over HTTPS. TSP and DIDComm use the mediator in either mode.</p>
-        {url && state === 'enabled' && <code className="p-mono break-all">{url}</code>}
-        {busy && <p>Restarting the VTA and checking connectivity. You can leave this page while the Farm verifies the change.</p>}
-        {failed && <p role="alert" className="text-destructive">The Farm could not confirm the change. The endpoint may still be public. Retry or contact your administrator.</p>}
-        {error && <p role="alert" className="text-destructive">{error}</p>}
-        {coolingDown && <p>Enable access again at {new Date(enableAfter).toLocaleTimeString()} after DNS caches have had time to update.</p>}
-        {maintenance?.enabled && <p>Changes are unavailable during maintenance.</p>}
-        {!busy && <div className="p-row center wrap-flex gap-8">
+      <div className="card-content p-col gap-12" style={{ paddingTop: 14 }}>
+        {url && state === 'enabled' && <code className="p-mono break-all text-sm">{url}</code>}
+        {!busy && <div className="p-row gap-8 wrap-flex">
           {action(state === 'disabled' || state === 'enable_failed')}
           {state === 'enable_failed' && action(false)}
         </div>}
+        {busy && <p className="text-sm">Checking connectivity. DNS and wallet caches may take a few minutes to update.</p>}
+        {failed && <p role="alert" className="text-sm text-destructive">The Farm could not confirm the change. The endpoint may still be public. Retry or contact your administrator.</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {coolingDown && <p className="text-sm">Enable access again at {new Date(enableAfter).toLocaleTimeString()} after DNS caches have had time to update.</p>}
+        {maintenance?.enabled && <p className="text-sm">Changes are unavailable during maintenance.</p>}
       </div>
     </div>
   )
