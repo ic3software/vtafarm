@@ -1,5 +1,23 @@
 # Changelog
 
+## [v0.25.1] - 2026-12-23
+
+### Added
+
+- Owners of running, Farm-hosted VTA-only agents can disable public REST
+  access under **Settings → Public REST Access**. Enabling it requires
+  Full Stack Access. After disabling it, owners must wait ten minutes
+  before enabling it again.
+- The portal shows progress, lets owners retry failed changes and displays
+  the public URL once the Farm confirms access.
+
+### Fixed
+
+- Admin resource settings now interpret CPU values without a suffix as
+  cores, so `0.25` and `250m` are equivalent.
+
+Requires vtafarm-api 0.25.1.
+
 ## [v0.25.0] - 2026-12-13
 
 ### Changed
