@@ -86,7 +86,7 @@ export function PublicRESTCard({ sessionId, access, canEnable, url, onUpdate, on
           <h3 className="card-title">Public REST Access</h3>
           <span role="status" className={`p-badge ${failed ? 'badge-destructive' : busy ? 'badge-warning' : state === 'enabled' ? 'badge-success' : 'badge-secondary'}`}>{labels[state]}</span>
         </div>
-        <p className="card-desc">Allow external clients to reach this VTA over HTTPS. TSP and DIDComm use the mediator in either mode.</p>
+        <p className="card-desc">Enable or disable public HTTPS access to your VTA. TSP and DIDComm will continue to work either way.</p>
       </div>
       <div className="card-content p-col gap-12" style={{ paddingTop: 14 }}>
         {url && state === 'enabled' && <code className="p-mono break-all text-sm">{url}</code>}
