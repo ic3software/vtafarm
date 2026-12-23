@@ -15,12 +15,13 @@ const labels = {
 interface Props {
   sessionId: string
   access: PublicRESTAccess
+  canEnable: boolean
   url?: string
   onUpdate: (access: PublicRESTAccess) => void
   onRefresh: () => void
 }
 
-export function PublicRESTCard({ sessionId, access, url, onUpdate, onRefresh }: Props) {
+export function PublicRESTCard({ sessionId, access, canEnable, url, onUpdate, onRefresh }: Props) {
   const { state: maintenance } = useMaintenance()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -28,7 +29,7 @@ export function PublicRESTCard({ sessionId, access, url, onUpdate, onRefresh }: 
   const { state } = access
   const busy = state === 'enabling' || state === 'disabling'
   const failed = state === 'enable_failed' || state === 'disable_failed'
-  const enableAfter = access.enable_after ? Date.parse(access.enable_after) : 0
+  const enableAfter = canEnable && access.enable_after ? Date.parse(access.enable_after) : 0
   const coolingDown = enableAfter > now
 
   useEffect(() => {
@@ -36,6 +37,8 @@ export function PublicRESTCard({ sessionId, access, url, onUpdate, onRefresh }: 
     const timer = setTimeout(() => setNow(Date.now()), Math.max(0, enableAfter - Date.now()) + 100)
     return () => clearTimeout(timer)
   }, [enableAfter])
+
+  if (!canEnable && state === 'disabled') return null
 
   async function change(enabled: boolean) {
     setSaving(true)
@@ -64,10 +67,14 @@ export function PublicRESTCard({ sessionId, access, url, onUpdate, onRefresh }: 
         disabled={disabled}
         onConfirm={() => void change(enable)}
       >
-        <span className="p-mono break-all">{sessionId}</span> will restart briefly.{' '}
-        {enable
-          ? 'The public URL stays in the DID history even after you disable access.'
-          : 'REST-only clients will lose access. You can re-enable it in 10 minutes.'}
+        {canEnable ? (
+          <>
+            <span className="p-mono break-all">{sessionId}</span> will restart briefly.{' '}
+            {enable
+              ? 'The public URL stays in the DID history even after you disable access.'
+              : 'REST-only clients will lose access. You can re-enable it in 10 minutes.'}
+          </>
+        ) : 'You will lose access if you disable it.'}
       </SessionActionDialog>
     )
   }
@@ -84,8 +91,8 @@ export function PublicRESTCard({ sessionId, access, url, onUpdate, onRefresh }: 
       <div className="card-content p-col gap-12" style={{ paddingTop: 14 }}>
         {url && state === 'enabled' && <code className="p-mono break-all text-sm">{url}</code>}
         {!busy && <div className="p-row gap-8 wrap-flex">
-          {action(state === 'disabled' || state === 'enable_failed')}
-          {state === 'enable_failed' && action(false)}
+          {canEnable && (state === 'disabled' || state === 'enable_failed') && action(true)}
+          {state !== 'disabled' && action(false)}
         </div>}
         {busy && <p className="text-sm">Checking connectivity. DNS and wallet caches may take a few minutes to update.</p>}
         {failed && <p role="alert" className="text-sm text-destructive">The Farm could not confirm the change. The endpoint may still be public. Retry or contact your administrator.</p>}

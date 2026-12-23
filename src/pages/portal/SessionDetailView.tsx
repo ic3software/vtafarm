@@ -483,8 +483,8 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
         <div className="session-settings-column">
           {session.status === 'running' && (
             <>
-              {!admin && portal?.fullstackAccess && !isFullStack && session.public_rest && (
-                <PublicRESTCard sessionId={sessionId} access={session.public_rest} url={session.url}
+              {!admin && portal && !isFullStack && session.public_rest && (
+                <PublicRESTCard sessionId={sessionId} access={session.public_rest} url={session.url} canEnable={portal.fullstackAccess}
                   onUpdate={access => {
                     setSession(current => current && { ...current, public_rest: access, url: undefined })
                     if (access.state === 'enabled' || access.state === 'disabled') setLoadAttempt(n => n + 1)
