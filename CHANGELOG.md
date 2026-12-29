@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.25.2] - 2026-12-28
+
+### Changed
+
+- Updated Radix UI, tw-animate-css, Vite, the Vite React plugin and ESLint.
+
+Requires vtafarm-api 0.25.1.
+
 ## [v0.25.1] - 2026-12-23
 
 ### Added
