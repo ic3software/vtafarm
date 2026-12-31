@@ -341,7 +341,7 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
                     />
                   </th>}
                   <th scope="col">Incident</th>
-                  <th scope="col">Usage</th>
+                  <th scope="col">Measurement</th>
                   <th scope="col">Started</th>
                   <th scope="col">Resolved</th>
                   <th scope="col">Duration</th>
@@ -352,6 +352,7 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
               <tbody>
                 {incidents.map(incident => {
                   const firing = incident.status === 'firing'
+                  const throttled = incident.type === 'cpu_throttled'
                   const unread = !admin && !incident.read_at
                   const selected = selectedIds.has(incident.id)
                   const summary = (
@@ -363,7 +364,7 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
                       </span>
                       <span className="flex min-w-0 flex-col gap-1">
                         <span className="flex min-w-0 items-center gap-2">
-                          <span className={cn('truncate', unread ? 'font-semibold' : 'font-medium')}>{incident.title}</span>
+                          <span className={cn(!throttled && 'truncate', unread ? 'font-semibold' : 'font-medium')}>{incident.title}</span>
                           {unread && <Badge variant="secondary">Unread</Badge>}
                         </span>
                         <span className="text-xs font-normal text-muted-foreground">{componentLabels[incident.component]}</span>
@@ -384,17 +385,23 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
                         {unread ? (
                           <Button
                             variant="ghost"
-                            className="h-auto min-w-0 justify-start p-0! text-left whitespace-normal"
+                            className="h-auto min-w-0 justify-start border-0 p-0! text-left whitespace-normal"
                             onClick={() => void markRead(incident)}
                             aria-label={`Mark ${incident.title} as read`}
                           >
                             {summary}
                           </Button>
                         ) : summary}
-                        {incident.storage && <p className="mt-1 max-w-64 text-xs text-muted-foreground">{incident.message}</p>}
+                        {(incident.storage || throttled) && (
+                          <p className={cn('mt-1 max-w-64 text-xs text-muted-foreground', throttled && 'ml-7')}>{incident.message}</p>
+                        )}
                       </td>
                       <td className="tabular-nums">
-                        <strong>{incident.usage_percent !== undefined ? `${incident.usage_percent.toFixed(1)}%` : '—'}</strong>
+                        <strong>
+                          {incident.usage_percent !== undefined
+                            ? `${incident.usage_percent.toFixed(1)}%${throttled ? ' throttled' : ''}`
+                            : '—'}
+                        </strong>
                         {incident.storage && (
                           <dl aria-label="Storage at the time of the alert" className="mt-1 grid grid-cols-[auto_auto] gap-x-3 whitespace-nowrap text-xs">
                             <dt>Requested</dt><dd className="text-right">{formatBytes(incident.storage.requested_bytes)}</dd>
