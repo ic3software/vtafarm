@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, useEffect, useRef, type KeyboardEvent } from 'react'
 import { ArrowLeft } from 'lucide-react'
-import { Link, useLocation, useParams, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useParams, useNavigate, useOutletContext } from 'react-router-dom'
 import { api, type SetupSession, type ApiError, type UpgradeComponent } from '@/lib/api'
 import { statusBadge, fullStackPhases, phaseIndex, domainTypeBadge, vtaOnlyPhases, modeLabel } from './portalUtils'
 import { PhaseStepper } from './PhaseStepper'
@@ -22,6 +22,7 @@ import { useMaintenance } from '@/contexts/maintenance'
 import { adminSessionActions } from './sessionActions'
 import type { AdminContext } from '../admin/AdminPanel'
 import type { PortalContext } from './Portal'
+import { useSessionTabParams, useUnreadIncidents } from './sessionTabs'
 import { Badge } from '@/components/ui/badge'
 
 type SessionTab = 'overview' | 'metrics' | 'incidents' | 'connections' | 'settings' | 'credentials'
@@ -47,18 +48,6 @@ const INCIDENTS_TAB: { value: SessionTab; label: string } = {
   label: 'Incidents',
 }
 
-const METRICS_QUERY_PARAMS = ['metrics_range'] as const
-const INCIDENT_QUERY_PARAMS = ['range', 'status', 'page'] as const
-
-function removeInactiveTabParams(params: URLSearchParams, tab: string | null) {
-  if (tab !== 'metrics') {
-    for (const key of METRICS_QUERY_PARAMS) params.delete(key)
-  }
-  if (tab !== 'incidents') {
-    for (const key of INCIDENT_QUERY_PARAMS) params.delete(key)
-  }
-}
-
 const SessionMetricsPanel = lazy(() => import('./SessionMetricsPanel').then(module => ({ default: module.SessionMetricsPanel })))
 const SessionIncidentsPanel = lazy(() => import('./SessionIncidentsPanel').then(module => ({ default: module.SessionIncidentsPanel })))
 
@@ -72,7 +61,7 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
   const maintenanceBlocked = !admin && maintenance?.enabled
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const { requestedTab, selectTab: setTab } = useSessionTabParams()
   const context = useOutletContext<PortalContext | AdminContext>()
   const portal = 'loadSessions' in context ? context : undefined
   const location = useLocation()
@@ -92,7 +81,7 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
   const [deleteInput, setDeleteInput] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const [showRecovery, setShowRecovery] = useState(false)
-  const [unreadIncidentCount, setUnreadIncidentCount] = useState(0)
+  const { unreadCount, refreshUnreadCount } = useUnreadIncidents(sessionId, session?.status === 'running', admin)
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
   const didsEnroll = useDidsEnroll(session, admin ? adminSessionActions : undefined)
   const vtcInstall = useVtcInstall(session?.mode === 'full_stack' ? session : null, admin ? adminSessionActions : undefined)
@@ -130,35 +119,6 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
     timer = setTimeout(poll, 3000)
     return () => { active = false; clearTimeout(timer) }
   }, [changingREST, pollingSetup, getSession, refreshList, sessionId])
-
-  useEffect(() => {
-    if (session?.status !== 'running') return
-    let active = true
-    const loadUnreadCount = () => {
-      api.sessionIncidents(sessionId, {
-        range: 'all',
-        unread: true,
-        page: 1,
-        limit: 100,
-      }, admin).then(result => {
-        if (active) setUnreadIncidentCount(result.total ?? result.incidents.length)
-      }).catch(() => {})
-    }
-    loadUnreadCount()
-    const interval = setInterval(loadUnreadCount, 30_000)
-    return () => {
-      active = false
-      clearInterval(interval)
-    }
-  }, [admin, sessionId, session?.status])
-
-  useEffect(() => {
-    const next = new URLSearchParams(searchParams)
-    removeInactiveTabParams(next, searchParams.get('tab'))
-    if (next.toString() !== searchParams.toString()) {
-      setSearchParams(next, { replace: true })
-    }
-  }, [searchParams, setSearchParams])
 
   function reconnectLogs(source: UpgradeComponent) {
     setLogStream(previous => ({ source, generation: previous.generation + 1 }))
@@ -215,7 +175,6 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
     ? [...tabsWithMetrics.slice(0, -1), CREDENTIALS_TAB, tabsWithMetrics.at(-1)!]
     : tabsWithMetrics
   const sessionTabs = admin ? availableTabs.filter(tab => tab.value !== 'connections') : availableTabs
-  const requestedTab = searchParams.get('tab')
   const defaultTab: SessionTab = !admin && (isAwaitingAdmin || session.status === 'awaiting_did_publication')
     ? 'connections'
     : 'overview'
@@ -224,11 +183,7 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
     : defaultTab
 
   function selectTab(tab: SessionTab) {
-    const next = new URLSearchParams(searchParams)
-    if (tab === defaultTab) next.delete('tab')
-    else next.set('tab', tab)
-    removeInactiveTabParams(next, tab)
-    setSearchParams(next, { replace: true })
+    setTab(tab, defaultTab)
   }
 
   function handleTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -367,9 +322,9 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
             onKeyDown={event => handleTabKey(event, index)}
           >
             {tab.label}
-            {tab.value === 'incidents' && unreadIncidentCount > 0 && (
-              <Badge variant="destructive" className="ml-1.5 min-w-5 px-1.5 tabular-nums" aria-label={`${unreadIncidentCount} unread incidents`}>
-                {unreadIncidentCount > 99 ? '99+' : unreadIncidentCount}
+            {tab.value === 'incidents' && unreadCount > 0 && (
+              <Badge variant="destructive" className="ml-1.5 min-w-5 px-1.5 tabular-nums" aria-label={`${unreadCount} unread incidents`}>
+                {unreadCount > 99 ? '99+' : unreadCount}
               </Badge>
             )}
           </button>
@@ -464,10 +419,9 @@ function SessionDetailContent({ admin }: { admin: boolean }) {
             <Suspense fallback={<p className="p-muted">Loading incidents…</p>}>
               <SessionIncidentsPanel
                 sessionId={sessionId}
-                {...(admin ? { admin: true } : {
-                  unreadCount: unreadIncidentCount,
-                  onIncidentsRead: (count: number) => setUnreadIncidentCount(current => Math.max(0, current - count)),
-                })}
+                access={admin ? 'admin' : 'owner'}
+                unreadCount={unreadCount}
+                refreshUnreadCount={refreshUnreadCount}
               />
             </Suspense>
           )}

@@ -1432,6 +1432,8 @@ export const api = {
     req<Incident>('PATCH', `/api/v1/setup/${encodeURIComponent(id)}/incidents/${encodeURIComponent(incidentId)}`, { read }),
   markSessionIncidentsRead: (id: string, input: MarkIncidentsReadInput) =>
     req<{ updated: number }>('PATCH', `/api/v1/setup/${encodeURIComponent(id)}/incidents/read`, input),
+  markPlatformStackIncidentsRead: (input: MarkIncidentsReadInput) =>
+    req<{ updated: number }>('PATCH', '/api/v1/admin/platform-stack/incidents/read', input),
   exportSessionIncidentLogs: (id: string, incidentId: string, admin = false) =>
     download(
       `${admin ? '/api/v1/admin/setup-sessions' : '/api/v1/setup'}/${encodeURIComponent(id)}/incidents/${encodeURIComponent(incidentId)}/logs`,
