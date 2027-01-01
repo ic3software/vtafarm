@@ -1,5 +1,23 @@
 # Changelog
 
+## [v0.25.3] - 2027-01-01
+
+### Added
+
+- When the platform stack is running, admins can use the **Incidents** tab
+  to see the unread count and mark selected or all incidents as read.
+  All admins share the same read status.
+- Session and platform stack incident lists have an **Unread only** filter
+  that stays in the URL when you share a link.
+
+### Changed
+
+- Session incident lists now default to all time instead of the last 24 hours.
+- CPU throttling incidents show the alert message and distinguish the
+  percentage of throttled scheduling periods from CPU usage.
+
+Requires vtafarm-api 0.25.4.
+
 ## [v0.25.2] - 2026-12-28
 
 ### Changed
