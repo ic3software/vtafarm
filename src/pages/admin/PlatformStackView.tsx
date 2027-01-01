@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, type KeyboardEvent, type RefObject } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Badge } from '@/components/ui/badge'
+import { useSessionTabParams, useUnreadIncidents } from '../portal/sessionTabs'
 import { api, API_BASE, ALL_COMPONENTS, type ImageOption, type PlatformStack, type SetupSession, type UpgradeComponent } from '@/lib/api'
 import { imageLabel, preferredImage } from '@/lib/utils'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -31,12 +32,14 @@ import { ResourceModal } from './ResourceModal'
 
 const BASE_COMPONENTS = ALL_COMPONENTS.filter(component => component !== 'trust-registry')
 const SessionMetricsPanel = lazy(() => import('../portal/SessionMetricsPanel').then(module => ({ default: module.SessionMetricsPanel })))
+const SessionIncidentsPanel = lazy(() => import('../portal/SessionIncidentsPanel').then(module => ({ default: module.SessionIncidentsPanel })))
 
-type PlatformStackTab = 'overview' | 'metrics' | 'administrators' | 'credentials' | 'settings'
+type PlatformStackTab = 'overview' | 'metrics' | 'incidents' | 'administrators' | 'credentials' | 'settings'
 
 const PLATFORM_STACK_TABS: Array<{ value: PlatformStackTab; label: string }> = [
   { value: 'overview', label: 'Overview' },
   { value: 'metrics', label: 'Metrics' },
+  { value: 'incidents', label: 'Incidents' },
   { value: 'administrators', label: 'Administrators' },
   { value: 'credentials', label: 'Credentials' },
   { value: 'settings', label: 'Settings' },
@@ -130,8 +133,6 @@ function PlatformStackTabs({
   session,
   logs,
   consoleBodyRef,
-  searchParams,
-  setSearchParams,
   tabRefs,
   didsEnroll,
   vtcInstall,
@@ -143,8 +144,6 @@ function PlatformStackTabs({
   session: SetupSession
   logs: string[]
   consoleBodyRef: RefObject<HTMLDivElement | null>
-  searchParams: URLSearchParams
-  setSearchParams: ReturnType<typeof useSearchParams>[1]
   tabRefs: RefObject<Array<HTMLButtonElement | null>>
   didsEnroll: DidsEnrollState
   vtcInstall: VtcInstallState
@@ -157,28 +156,24 @@ function PlatformStackTabs({
   const [deleteInput, setDeleteInput] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
-  const requestedTab = searchParams.get('tab')
-  const activeTab = PLATFORM_STACK_TABS.some(tab => tab.value === requestedTab)
+  const running = session.status === 'running'
+  const tabs = running ? PLATFORM_STACK_TABS : PLATFORM_STACK_TABS.filter(tab => tab.value !== 'incidents')
+  const { requestedTab, selectTab } = useSessionTabParams()
+  const { unreadCount, refreshUnreadCount } = useUnreadIncidents(session.id, running, true)
+  const activeTab = tabs.some(tab => tab.value === requestedTab)
     ? requestedTab as PlatformStackTab
     : 'overview'
   const resourceSessions = useMemo(() => [{ id: session.id, mode: session.mode }], [session.id, session.mode])
 
-  function selectTab(tab: PlatformStackTab) {
-    const next = new URLSearchParams(searchParams)
-    if (tab === 'overview') next.delete('tab')
-    else next.set('tab', tab)
-    setSearchParams(next, { replace: true })
-  }
-
   function handleTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let nextIndex: number | null = null
-    if (event.key === 'ArrowRight') nextIndex = (index + 1) % PLATFORM_STACK_TABS.length
-    if (event.key === 'ArrowLeft') nextIndex = (index - 1 + PLATFORM_STACK_TABS.length) % PLATFORM_STACK_TABS.length
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length
+    if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length
     if (event.key === 'Home') nextIndex = 0
-    if (event.key === 'End') nextIndex = PLATFORM_STACK_TABS.length - 1
+    if (event.key === 'End') nextIndex = tabs.length - 1
     if (nextIndex === null) return
     event.preventDefault()
-    selectTab(PLATFORM_STACK_TABS[nextIndex].value)
+    selectTab(tabs[nextIndex].value)
     tabRefs.current[nextIndex]?.focus()
   }
 
@@ -227,7 +222,7 @@ function PlatformStackTabs({
   return (
     <>
       <div className="session-tabs" role="tablist" aria-label="Platform stack details">
-        {PLATFORM_STACK_TABS.map((tab, index) => (
+        {tabs.map((tab, index) => (
           <button
             key={tab.value}
             ref={element => { tabRefs.current[index] = element }}
@@ -242,6 +237,11 @@ function PlatformStackTabs({
             onKeyDown={event => handleTabKey(event, index)}
           >
             {tab.label}
+            {tab.value === 'incidents' && unreadCount > 0 && (
+              <Badge variant="destructive" className="ml-1.5 min-w-5 px-1.5 tabular-nums" aria-label={`${unreadCount} unread incidents`}>
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </Badge>
+            )}
           </button>
         ))}
       </div>
@@ -279,6 +279,26 @@ function PlatformStackTabs({
           </Suspense>
         )}
       </section>
+
+      {running && (
+        <section
+          id="platform-stack-panel-incidents"
+          role="tabpanel"
+          aria-labelledby="platform-stack-tab-incidents"
+          hidden={activeTab !== 'incidents'}
+        >
+          {activeTab === 'incidents' && (
+            <Suspense fallback={<p className="p-muted text-sm">Loading incidents…</p>}>
+              <SessionIncidentsPanel
+                sessionId={session.id}
+                access="platform"
+                unreadCount={unreadCount}
+                refreshUnreadCount={refreshUnreadCount}
+              />
+            </Suspense>
+          )}
+        </section>
+      )}
 
       <section
         id="platform-stack-panel-administrators"
@@ -414,7 +434,6 @@ function PlatformStackTabs({
 }
 
 export function PlatformStackView() {
-  const [searchParams, setSearchParams] = useSearchParams()
   const { copiedKey, copy } = useCopyState()
   // The admin-cookie twin of the portal's route: this panel authenticates
   // differently, and the hostnames have to be nameable before they exist.
@@ -854,8 +873,6 @@ export function PlatformStackView() {
           session={sessionLike}
           logs={logs}
           consoleBodyRef={consoleBodyRef}
-          searchParams={searchParams}
-          setSearchParams={setSearchParams}
           tabRefs={tabRefs}
           didsEnroll={didsEnroll}
           vtcInstall={vtcInstall}

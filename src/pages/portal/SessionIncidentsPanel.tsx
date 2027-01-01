@@ -1,36 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Bell, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight, Download, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 
-import { api, type Incident, type IncidentListOptions, type IncidentStatus } from '@/lib/api'
+import { api, type Incident, type MarkIncidentsReadInput } from '@/lib/api'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { formatBytes } from '@/lib/resourceStorage'
+import { incidentFilters, withIncidentFilters, type IncidentFilters } from './incidentFilters'
 
 const PAGE_SIZE = 10
-
-type RangeFilter = IncidentListOptions['range']
-type StatusFilter = IncidentStatus | 'all'
-
-function rangeFromQuery(value: string | null): RangeFilter {
-  return value === '7d' || value === '30d' || value === 'all' ? value : '24h'
-}
-
-function statusFromQuery(value: string | null): StatusFilter {
-  return value === 'firing' || value === 'resolved' ? value : 'all'
-}
-
-function pageFromQuery(value: string | null): number {
-  const parsed = Number(value)
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : 1
-}
 
 const componentLabels: Record<Incident['component'], string> = {
   vta: 'VTA',
@@ -57,18 +42,20 @@ function incidentDuration(incident: Incident): string {
   return incident.downtime_seconds !== undefined ? formatDuration(incident.downtime_seconds) : 'Resolved'
 }
 
-type SessionIncidentsPanelProps = { sessionId: string } & (
-  | { admin: true; unreadCount?: never; onIncidentsRead?: never }
-  | { admin?: false; unreadCount: number; onIncidentsRead: (count: number) => void }
-)
+type SessionIncidentsPanelProps = {
+  sessionId: string
+  access: 'admin' | 'owner' | 'platform'
+  unreadCount: number
+  refreshUnreadCount: (markedRead?: number) => void
+}
 
-export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, onIncidentsRead }: SessionIncidentsPanelProps) {
-  const requestSequence = useRef(0)
+export function SessionIncidentsPanel({ sessionId, access, unreadCount, refreshUnreadCount }: SessionIncidentsPanelProps) {
+  const admin = access !== 'owner'
+  const canMarkRead = access !== 'admin'
   const [searchParams, setSearchParams] = useSearchParams()
-  const range = rangeFromQuery(searchParams.get('range'))
-  const status = statusFromQuery(searchParams.get('status'))
-  const page = pageFromQuery(searchParams.get('page'))
-  const queryKey = `${sessionId}:${range}:${status}:${page}`
+  const { range, status, unread: unreadOnly, page } = incidentFilters(searchParams)
+  const queryKey = `${sessionId}:${range}:${status}:${unreadOnly}:${page}`
+  const [revision, setRevision] = useState(0)
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [total, setTotal] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
@@ -77,70 +64,45 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
   const [error, setError] = useState('')
   const [downloading, setDownloading] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
-  const [markingRead, setMarkingRead] = useState<'selected' | 'all' | null>(null)
+  const [markingRead, setMarkingRead] = useState<'single' | 'selected' | 'all' | null>(null)
   const loading = loadedQuery !== queryKey
 
   useEffect(() => {
-    const requestId = ++requestSequence.current
+    let active = true
     api.sessionIncidents(sessionId, {
-      range,
-      status: status === 'all' ? undefined : status,
-      page,
-      limit: PAGE_SIZE,
+      range, status, unread: unreadOnly, page, limit: PAGE_SIZE,
     }, admin).then(result => {
-      if (requestId !== requestSequence.current) return
+      if (!active) return
+      const pages = result.total_pages ?? (result.incidents.length > 0 ? 1 : 0)
+      // Reading the last unread item on a page can remove that page.
+      const lastPage = Math.max(1, pages)
+      if (page > lastPage) {
+        setSearchParams(withIncidentFilters(searchParams, { page: lastPage }), { replace: true })
+        return
+      }
       setIncidents(result.incidents)
       setTotal(result.total ?? result.incidents.length)
-      setTotalPages(result.total_pages ?? (result.incidents.length > 0 ? 1 : 0))
+      setTotalPages(pages)
       setSelectedIds(new Set())
       setError('')
     }).catch(cause => {
-      if (requestId === requestSequence.current) {
-        setError(cause instanceof Error ? cause.message : 'Could not load incidents')
-      }
+      if (!active) return
+      setIncidents([])
+      setSelectedIds(new Set())
+      setError(cause instanceof Error ? cause.message : 'Could not load incidents')
     }).finally(() => {
-      if (requestId === requestSequence.current) setLoadedQuery(queryKey)
+      if (active) {
+        setLoadedQuery(queryKey)
+        setRefreshing(false)
+      }
     })
-  }, [admin, page, queryKey, range, sessionId, status])
+    return () => { active = false }
+  }, [admin, page, queryKey, range, revision, searchParams, sessionId, setSearchParams, status, unreadOnly])
 
-  async function refresh() {
-    const requestId = ++requestSequence.current
+  function refreshList() {
     setRefreshing(true)
     setError('')
-    try {
-      const result = await api.sessionIncidents(sessionId, {
-        range,
-        status: status === 'all' ? undefined : status,
-        page,
-        limit: PAGE_SIZE,
-      }, admin)
-      if (requestId !== requestSequence.current) return
-      setIncidents(result.incidents)
-      setTotal(result.total ?? result.incidents.length)
-      setTotalPages(result.total_pages ?? (result.incidents.length > 0 ? 1 : 0))
-      setSelectedIds(new Set())
-    } catch (cause) {
-      if (requestId === requestSequence.current) {
-        setError(cause instanceof Error ? cause.message : 'Could not load incidents')
-      }
-    } finally {
-      setRefreshing(false)
-    }
-  }
-
-  async function markRead(incident: Incident) {
-    try {
-      const updated = await api.markSessionIncidentRead(sessionId, incident.id, true)
-      setIncidents(current => current.map(item => item.id === updated.id ? updated : item))
-      setSelectedIds(current => {
-        const next = new Set(current)
-        next.delete(incident.id)
-        return next
-      })
-      onIncidentsRead?.(1)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update the incident')
-    }
+    setRevision(current => current + 1)
   }
 
   function toggleSelection(incidentId: string, selected: boolean) {
@@ -152,36 +114,34 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
     })
   }
 
-  async function markSelectedRead() {
-    const incidentIds = Array.from(selectedIds)
-    if (incidentIds.length === 0) return
-    setMarkingRead('selected')
+  async function markRead(target: Incident | 'selected' | 'all') {
+    if (!canMarkRead || markingRead !== null || refreshing) return
+    const single = typeof target !== 'string'
+    const input: MarkIncidentsReadInput = target === 'all'
+      ? { all: true }
+      : { incident_ids: single ? [target.id] : Array.from(selectedIds) }
+    setMarkingRead(single ? 'single' : target)
     setError('')
     try {
-      const result = await api.markSessionIncidentsRead(sessionId, { incident_ids: incidentIds })
-      const selected = new Set(incidentIds)
-      const readAt = new Date().toISOString()
-      setIncidents(current => current.map(incident => selected.has(incident.id) ? { ...incident, read_at: incident.read_at ?? readAt } : incident))
-      setSelectedIds(new Set())
-      onIncidentsRead?.(result.updated)
+      const ids = new Set(input.incident_ids)
+      if (access === 'owner' && single) {
+        const updated = await api.markSessionIncidentRead(sessionId, target.id, true)
+        setIncidents(current => current.map(item => item.id === updated.id ? updated : item))
+        refreshUnreadCount(1)
+      } else {
+        const result = access === 'platform'
+          ? await api.markPlatformStackIncidentsRead(input)
+          : await api.markSessionIncidentsRead(sessionId, input)
+        const readAt = new Date().toISOString()
+        setIncidents(current => current.map(incident => input.all || ids.has(incident.id)
+          ? { ...incident, read_at: incident.read_at ?? readAt }
+          : incident))
+        refreshUnreadCount(result.updated)
+      }
+      if (unreadOnly) refreshList()
+      setSelectedIds(current => new Set([...current].filter(id => !input.all && !ids.has(id))))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not mark selected incidents read')
-    } finally {
-      setMarkingRead(null)
-    }
-  }
-
-  async function markAllRead() {
-    setMarkingRead('all')
-    setError('')
-    try {
-      const result = await api.markSessionIncidentsRead(sessionId, { all: true })
-      const readAt = new Date().toISOString()
-      setIncidents(current => current.map(incident => ({ ...incident, read_at: incident.read_at ?? readAt })))
-      setSelectedIds(new Set())
-      onIncidentsRead?.(result.updated)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not mark all incidents read')
+      setError(cause instanceof Error ? cause.message : 'Could not mark incidents read')
     } finally {
       setMarkingRead(null)
     }
@@ -199,32 +159,13 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
     }
   }
 
-  function updateRange(value: RangeFilter) {
+  function updateFilters(changes: Partial<IncidentFilters>) {
     setError('')
-    const next = new URLSearchParams(searchParams)
-    if (value === '24h') next.delete('range')
-    else next.set('range', value)
-    next.delete('page')
-    setSearchParams(next)
+    setSelectedIds(new Set())
+    setSearchParams(withIncidentFilters(searchParams, changes))
   }
 
-  function updateStatus(value: StatusFilter) {
-    setError('')
-    const next = new URLSearchParams(searchParams)
-    if (value === 'all') next.delete('status')
-    else next.set('status', value)
-    next.delete('page')
-    setSearchParams(next)
-  }
-
-  function updatePage(nextPage: number) {
-    setError('')
-    const next = new URLSearchParams(searchParams)
-    if (nextPage <= 1) next.delete('page')
-    else next.set('page', String(nextPage))
-    setSearchParams(next)
-  }
-
+  const hiddenUnread = unreadCount > 0 && (range !== 'all' || status !== undefined)
   const firstRecord = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
   const lastRecord = Math.min(page * PAGE_SIZE, total)
   const unreadPageIds = incidents.filter(incident => !incident.read_at).map(incident => incident.id)
@@ -236,7 +177,7 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2" aria-label="Incident filters">
           <div className="w-44">
-            <Select value={range} onValueChange={value => updateRange(value as RangeFilter)}>
+            <Select value={range} onValueChange={value => updateFilters({ range: value as IncidentFilters['range'] })}>
               <SelectTrigger size="sm" aria-label="Time range">
                 <SelectValue />
               </SelectTrigger>
@@ -252,7 +193,10 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
           </div>
 
           <div className="w-40">
-            <Select value={status} onValueChange={value => updateStatus(value as StatusFilter)}>
+            <Select
+              value={status ?? 'all'}
+              onValueChange={value => updateFilters({ status: value === 'all' ? undefined : value as IncidentFilters['status'] })}
+            >
               <SelectTrigger size="sm" aria-label="Incident status">
                 <SelectValue />
               </SelectTrigger>
@@ -265,27 +209,32 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
               </SelectContent>
             </Select>
           </div>
+          <label className="ml-2 flex cursor-pointer items-center gap-2 text-sm">
+            <Checkbox checked={unreadOnly} onCheckedChange={checked => updateFilters({ unread: checked === true })} />
+            Unread only
+          </label>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {!admin && selectedIds.size > 0 && (
+          {canMarkRead && selectedIds.size > 0 && (
             <>
               <span className="text-sm text-muted-foreground">{selectedIds.size} selected</span>
-              <Button size="sm" onClick={() => void markSelectedRead()} disabled={markingRead !== null}>
+              <Button size="sm" onClick={() => void markRead('selected')} disabled={markingRead !== null || refreshing || loading}>
                 <CheckCheck data-icon="inline-start" />
                 {markingRead === 'selected' ? 'Marking read…' : 'Mark selected as read'}
               </Button>
             </>
           )}
-          {!admin && <Button
+          {canMarkRead && <Button
             size="sm"
             variant="outline"
-            onClick={() => void markAllRead()}
-            disabled={markingRead !== null || loading || unreadCount === 0}
+            title="Mark all incidents as read across all time ranges and statuses"
+            onClick={() => void markRead('all')}
+            disabled={markingRead !== null || refreshing || loading || unreadCount === 0}
           >
             <CheckCheck data-icon="inline-start" />
             {markingRead === 'all' ? 'Marking all read…' : 'Mark all as read'}
           </Button>}
-          <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={refreshing || loading || markingRead !== null}>
+          <Button size="sm" variant="outline" onClick={() => { refreshList(); refreshUnreadCount() }} disabled={refreshing || loading || markingRead !== null}>
             <RefreshCw data-icon="inline-start" className={refreshing ? 'animate-spin' : undefined} />
             Refresh
           </Button>
@@ -305,14 +254,24 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
           <Skeleton className="h-20 w-full" />
           <Skeleton className="h-20 w-full" />
         </div>
-      ) : incidents.length === 0 && !error ? (
+      ) : incidents.length === 0 ? !error && (
         <Card>
           <CardContent>
             <Empty>
               <EmptyHeader>
-                <EmptyMedia variant="icon"><CheckCircle2 /></EmptyMedia>
+                <EmptyMedia variant="icon">{hiddenUnread ? <Bell /> : <CheckCircle2 />}</EmptyMedia>
                 <EmptyTitle>No incidents match these filters</EmptyTitle>
+                {hiddenUnread && (
+                  <EmptyDescription>
+                    {unreadCount} unread {unreadCount === 1 ? 'incident' : 'incidents'} outside {status ? 'these filters' : 'this time range'}.
+                  </EmptyDescription>
+                )}
               </EmptyHeader>
+              {hiddenUnread && (
+                <Button size="sm" variant="outline" onClick={() => updateFilters({ range: 'all', status: undefined, unread: true })}>
+                  View unread incidents
+                </Button>
+              )}
             </Empty>
           </CardContent>
         </Card>
@@ -322,7 +281,7 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
             <table className="p-table">
               <thead>
                 <tr>
-                  {!admin && <th scope="col">
+                  {canMarkRead && <th scope="col">
                     <Checkbox
                       aria-label="Select all unread incidents on this page"
                       checked={allPageSelected ? true : somePageSelected ? 'indeterminate' : false}
@@ -353,28 +312,41 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
                 {incidents.map(incident => {
                   const firing = incident.status === 'firing'
                   const throttled = incident.type === 'cpu_throttled'
-                  const unread = !admin && !incident.read_at
+                  const storage = incident.storage
+                  const usableBytes = storage ? storage.used_bytes + storage.available_bytes : 0
+                  const usagePercent = incident.usage_percent ?? (storage && usableBytes > 0
+                    ? 100 * storage.used_bytes / usableBytes
+                    : undefined)
+                  const unread = canMarkRead && !incident.read_at
+                  const clickable = unread && markingRead === null && !refreshing
                   const selected = selectedIds.has(incident.id)
                   const summary = (
                     <span className="flex w-64 items-center gap-3">
-                      <span className="shrink-0" title={`${incident.severity} incident`}>
+                      <span className="relative shrink-0" title={unread ? undefined : `${incident.severity} incident`}>
                         {incident.severity === 'critical'
                           ? <TriangleAlert data-icon="inline-start" className={cn(!unread && 'size-4', 'text-destructive')} />
                           : <Bell data-icon="inline-start" className={cn(!unread && 'size-4', 'text-muted-foreground')} />}
+                        {unread && <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-blue-600 ring-1 ring-background dark:bg-blue-400" />}
                       </span>
                       <span className="flex min-w-0 flex-col gap-1">
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span className={cn(!throttled && 'truncate', unread ? 'font-semibold' : 'font-medium')}>{incident.title}</span>
-                          {unread && <Badge variant="secondary">Unread</Badge>}
-                        </span>
+                        <span className={cn('wrap-anywhere', unread ? 'font-semibold' : 'font-medium')}>{incident.title}</span>
                         <span className="text-xs font-normal text-muted-foreground">{componentLabels[incident.component]}</span>
                       </span>
                     </span>
                   )
                   return (
-                    <tr key={incident.id} className={selected ? 'bg-muted/50' : unread ? 'bg-muted/30' : undefined}>
-                      {!admin && <td>
+                    <tr
+                      key={incident.id}
+                      className={cn(selected ? 'bg-muted/50' : unread && 'bg-muted/30', clickable && 'cursor-pointer')}
+                      title={clickable ? 'Mark as read' : undefined}
+                      onClick={clickable ? event => {
+                        if (event.target instanceof Element && event.target.closest('button, input, a, [role="checkbox"]')) return
+                        void markRead(incident)
+                      } : undefined}
+                    >
+                      {canMarkRead && <td>
                         <Checkbox
+                          title="Select incident"
                           aria-label={`Select ${incident.title}`}
                           checked={selected}
                           disabled={!unread || markingRead !== null}
@@ -385,30 +357,36 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
                         {unread ? (
                           <Button
                             variant="ghost"
-                            className="h-auto min-w-0 justify-start border-0 p-0! text-left whitespace-normal"
+                            className="h-auto min-w-0 cursor-pointer justify-start border-0 p-0! text-left whitespace-normal hover:bg-transparent"
+                            disabled={!clickable}
                             onClick={() => void markRead(incident)}
                             aria-label={`Mark ${incident.title} as read`}
                           >
                             {summary}
                           </Button>
                         ) : summary}
-                        {(incident.storage || throttled) && (
-                          <p className={cn('mt-1 max-w-64 text-xs text-muted-foreground', throttled && 'ml-7')}>{incident.message}</p>
+                        {throttled && (
+                          <p className="mt-1 ml-7 max-w-64 text-xs text-muted-foreground">{incident.message}</p>
                         )}
                       </td>
                       <td className="tabular-nums">
-                        <strong>
-                          {incident.usage_percent !== undefined
-                            ? `${incident.usage_percent.toFixed(1)}%${throttled ? ' throttled' : ''}`
-                            : '—'}
-                        </strong>
-                        {incident.storage && (
-                          <dl aria-label="Storage at the time of the alert" className="mt-1 grid grid-cols-[auto_auto] gap-x-3 whitespace-nowrap text-xs">
-                            <dt>Requested</dt><dd className="text-right">{formatBytes(incident.storage.requested_bytes)}</dd>
-                            <dt>Usable</dt><dd className="text-right">{formatBytes(incident.storage.used_bytes + incident.storage.available_bytes)}</dd>
-                            <dt>Used</dt><dd className="text-right">{formatBytes(incident.storage.used_bytes)}</dd>
-                            <dt>Remaining</dt><dd className="text-right">{formatBytes(incident.storage.available_bytes)}</dd>
-                          </dl>
+                        {storage ? (
+                          <div
+                            className="flex flex-col gap-1 whitespace-nowrap"
+                            title={[
+                              `${formatBytes(usableBytes)} usable at the time of the alert`,
+                              storage.requested_bytes !== undefined && `${formatBytes(storage.requested_bytes)} requested`,
+                            ].filter(Boolean).join(' · ')}
+                          >
+                            <strong>{usagePercent !== undefined ? `${usagePercent.toFixed(1)}% used` : '—'}</strong>
+                            <span className="text-xs text-muted-foreground">{formatBytes(storage.available_bytes)} left</span>
+                          </div>
+                        ) : (
+                          <strong>
+                            {incident.usage_percent !== undefined
+                              ? `${incident.usage_percent.toFixed(1)}%${throttled ? ' throttled' : ''}`
+                              : '—'}
+                          </strong>
                         )}
                       </td>
                       <td className="whitespace-nowrap">{formatDate(incident.started_at)}</td>
@@ -424,6 +402,8 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
                         <Button
                           size="sm"
                           variant="outline"
+                          className="disabled:pointer-events-auto"
+                          title="Download logs"
                           aria-label={`Download logs for ${incident.title}`}
                           onClick={() => void downloadLogs(incident)}
                           disabled={downloading === incident.id}
@@ -446,7 +426,7 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
                 variant="outline"
                 aria-label="Previous incident page"
                 disabled={page <= 1}
-                onClick={() => updatePage(Math.max(1, page - 1))}
+                onClick={() => updateFilters({ page: page - 1 })}
               >
                 <ChevronLeft data-icon="inline-start" />
                 Previous
@@ -457,7 +437,7 @@ export function SessionIncidentsPanel({ sessionId, admin = false, unreadCount, o
                 variant="outline"
                 aria-label="Next incident page"
                 disabled={page >= totalPages}
-                onClick={() => updatePage(page + 1)}
+                onClick={() => updateFilters({ page: page + 1 })}
               >
                 Next
                 <ChevronRight data-icon="inline-end" />
